@@ -23,6 +23,7 @@ import '../../quotation_generator/models/qg_noc_document.dart';
 import '../../quotation_generator/data/qg_noc_repository.dart';
 import '../../quotation_generator/services/pdf_noc_builder.dart';
 import '../../quotation_generator/ui/widgets/noc_signatures_dialog.dart';
+import '../../quotation_generator/ui/widgets/noc_copy_picker_dialog.dart';
 
 class InstallationDetailsScreen extends ConsumerStatefulWidget {
   final String installationId;
@@ -105,6 +106,14 @@ class _InstallationDetailsScreenState
   }
 
   void _confirmDeleteInstallation(Installation installation) {
+    final profile = ref.read(currentProfileProvider);
+    final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) &&
+        !(profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdminOnly = !isManagerOnly &&
+        (profile?.primaryRole == UserRole.admin ||
+            (profile?.roles.contains(UserRole.admin) ?? false));
+    if (!isAdminOnly) return;
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -457,6 +466,9 @@ class _InstallationDetailsScreenState
         (profile?.primaryRole == UserRole.admin ||
             profile?.primaryRole == UserRole.serviceHead ||
             (profile?.roles.contains(UserRole.admin) == true));
+    final isAdminOnly = !isManagerOnly &&
+        (profile?.primaryRole == UserRole.admin ||
+            (profile?.roles.contains(UserRole.admin) == true));
     final isClosed =
         installation.status == 'closed' || installation.status == 'resolved';
 
@@ -495,10 +507,10 @@ class _InstallationDetailsScreenState
         backgroundColor: const Color(0xFF0F172A),
         elevation: 0,
         actions: [
-          if (isAdminOrCoordinator)
+          if (isAdminOnly)
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.white),
-              tooltip: 'Delete Installation',
+              tooltip: 'Delete Installation (Admin Only)',
               onPressed: () => _confirmDeleteInstallation(installation),
             ),
         ],
@@ -1889,12 +1901,22 @@ class _InstallationDetailsScreenState
 
   Future<void> _previewNoc(QgNocDocument doc) async {
     if (_isPdfActionBusy) return;
+    final chosenSigned = await NocCopyPickerDialog.show(
+      context,
+      hasSignatures: doc.hasSignatures,
+    );
+    if (chosenSigned == null || !mounted) return;
+
     setState(() => _isPdfActionBusy = true);
 
     _showPdfLoadingDialog('Opening NOC Certificate...');
 
     try {
-      final bytes = await PdfNocBuilder.buildNocPdf(doc.toPayload());
+      final bytes = await PdfNocBuilder.buildNocPdf(
+        doc.toPayload(includeSignatures: chosenSigned),
+        includeSignatures: chosenSigned,
+      );
+      final suffix = chosenSigned ? 'Signed' : 'Blank';
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
         await Navigator.push(
@@ -1902,7 +1924,7 @@ class _InstallationDetailsScreenState
           MaterialPageRoute(
             builder: (_) => PdfPreviewScreen(
               pdfBytes: bytes,
-              fileName: '${doc.nocNumber.replaceAll('/', '_')}.pdf',
+              fileName: '${doc.nocNumber.replaceAll('/', '_')}_$suffix.pdf',
             ),
           ),
         );
@@ -1925,13 +1947,23 @@ class _InstallationDetailsScreenState
 
   Future<void> _shareNoc(QgNocDocument doc) async {
     if (_isPdfActionBusy) return;
+    final chosenSigned = await NocCopyPickerDialog.show(
+      context,
+      hasSignatures: doc.hasSignatures,
+    );
+    if (chosenSigned == null || !mounted) return;
+
     setState(() => _isPdfActionBusy = true);
 
     _showPdfLoadingDialog('Preparing NOC for sharing...');
 
     try {
-      final bytes = await PdfNocBuilder.buildNocPdf(doc.toPayload());
-      final safeName = '${doc.nocNumber.replaceAll('/', '_')}.pdf';
+      final bytes = await PdfNocBuilder.buildNocPdf(
+        doc.toPayload(includeSignatures: chosenSigned),
+        includeSignatures: chosenSigned,
+      );
+      final suffix = chosenSigned ? 'Signed' : 'Blank';
+      final safeName = '${doc.nocNumber.replaceAll('/', '_')}_$suffix.pdf';
       if (mounted) {
         Navigator.of(context, rootNavigator: true).pop();
       }

@@ -20,6 +20,7 @@ class PdfNocBuilder {
     QgNocPayload payload, {
     Uint8List? logoBytes,
     Uint8List? stampBytes,
+    bool includeSignatures = true,
   }) async {
     final pdf = pw.Document();
 
@@ -53,14 +54,18 @@ class PdfNocBuilder {
     }
     finalStamp ??= await _loadImageBytes('assets/images/company_stamp.png');
 
-    // 2b. Resolve Verification Signatures
+    // 2b. Resolve Verification Signatures (only when includeSignatures is true)
     Uint8List? customerSignatureBytes;
-    if (payload.customerSignatureUrl != null && payload.customerSignatureUrl!.isNotEmpty) {
+    if (includeSignatures &&
+        payload.customerSignatureUrl != null &&
+        payload.customerSignatureUrl!.isNotEmpty) {
       customerSignatureBytes = await _loadImageBytes(payload.customerSignatureUrl!);
     }
 
     Uint8List? techSignatureBytes;
-    if (payload.technicianSignatureUrl != null && payload.technicianSignatureUrl!.isNotEmpty) {
+    if (includeSignatures &&
+        payload.technicianSignatureUrl != null &&
+        payload.technicianSignatureUrl!.isNotEmpty) {
       techSignatureBytes = await _loadImageBytes(payload.technicianSignatureUrl!);
     }
 
@@ -95,10 +100,11 @@ class PdfNocBuilder {
         ? payload.companyWebsite
         : (isBoomBarrier ? 'www.insiyacorp.com' : 'www.izyheat.com');
 
-    final bool hasDigitalSignatures = customerSignatureBytes != null ||
-        techSignatureBytes != null ||
-        (payload.technicianName != null && payload.technicianName!.isNotEmpty) ||
-        (payload.customerSignatoryName != null && payload.customerSignatoryName!.isNotEmpty);
+    final bool hasDigitalSignatures = includeSignatures &&
+        (customerSignatureBytes != null ||
+            techSignatureBytes != null ||
+            (payload.technicianName != null && payload.technicianName!.isNotEmpty) ||
+            (payload.customerSignatoryName != null && payload.customerSignatoryName!.isNotEmpty));
 
     pdf.addPage(
       pw.Page(
@@ -495,7 +501,7 @@ class PdfNocBuilder {
               pw.Spacer(),
 
               // ─── SIGNATURE BLOCK ─────────────────────────────────────────────
-              if (!hasDigitalSignatures && isExact) ...[
+              if (!hasDigitalSignatures) ...[
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [

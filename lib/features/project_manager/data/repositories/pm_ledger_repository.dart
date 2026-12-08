@@ -6,6 +6,26 @@ import '../models/pm_calling_record.dart';
 import '../models/pm_checklist_item.dart';
 import '../models/pm_work_remark.dart';
 
+class PmCustomerPaymentItem {
+  final PmLedgerEntry entry;
+  final String projectId;
+  final int idNo;
+  final String siteName;
+  final String? partyName;
+  final String? mobileNumber;
+  final String orderType;
+
+  const PmCustomerPaymentItem({
+    required this.entry,
+    required this.projectId,
+    required this.idNo,
+    required this.siteName,
+    this.partyName,
+    this.mobileNumber,
+    required this.orderType,
+  });
+}
+
 class PmLedgerRepository {
   final SupabaseClient _supabase;
 
@@ -181,5 +201,56 @@ class PmLedgerRepository {
 
   Future<void> deleteWorkRemark(String id) async {
     await _supabase.from('pm_work_remarks').delete().eq('id', id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 7. Customer Payments Feed (across all projects for a company)
+  // ---------------------------------------------------------------------------
+  Future<List<PmCustomerPaymentItem>> getCustomerPayments({
+    required String companyId,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    var query = _supabase
+        .from('pm_ledger_entries')
+        .select(
+          '*, pm_projects!inner(id, id_no, site_name, order_type, company_id, customers(company_name, customer_name, phone))',
+        )
+        .eq('pm_projects.company_id', companyId)
+        .gt('payment_received', 0);
+
+    if (startDate != null) {
+      query = query.gte('date', startDate.toIso8601String().split('T').first);
+    }
+    if (endDate != null) {
+      query = query.lte('date', endDate.toIso8601String().split('T').first);
+    }
+
+    final res = await query
+        .order('date', ascending: false)
+        .order('sr_no', ascending: false);
+
+    return (res as List<dynamic>).map((raw) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      final proj = map['pm_projects'] is Map
+          ? Map<String, dynamic>.from(map['pm_projects'] as Map)
+          : <String, dynamic>{};
+      final cust = proj['customers'] is Map
+          ? Map<String, dynamic>.from(proj['customers'] as Map)
+          : null;
+      final partyName = (cust?['company_name']?.toString().trim().isNotEmpty == true)
+          ? cust!['company_name'].toString().trim()
+          : cust?['customer_name']?.toString().trim();
+
+      return PmCustomerPaymentItem(
+        entry: PmLedgerEntry.fromJson(map),
+        projectId: proj['id']?.toString() ?? map['project_id']?.toString() ?? '',
+        idNo: (proj['id_no'] as num?)?.toInt() ?? 0,
+        siteName: proj['site_name']?.toString() ?? '',
+        partyName: partyName,
+        mobileNumber: cust?['phone']?.toString(),
+        orderType: proj['order_type']?.toString() ?? 'Solar System',
+      );
+    }).toList();
   }
 }

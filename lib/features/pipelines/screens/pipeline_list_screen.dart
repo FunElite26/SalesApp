@@ -641,7 +641,8 @@ class _PipelineListScreenState extends ConsumerState<PipelineListScreen> {
           ],
         ),
       ),
-      floatingActionButton: profile?.primaryRole.canCreateCustomers == true
+      floatingActionButton: (profile?.primaryRole.canCreateDeals == true ||
+              (profile?.roles.any((r) => r.canCreateDeals) ?? false))
           ? Padding(
               padding: const EdgeInsets.only(bottom: 12.0),
               child: FloatingActionButton.extended(

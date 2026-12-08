@@ -70,7 +70,8 @@ class CustomerDetailScreen extends ConsumerWidget {
           child: Text('Error: $e'),
         ),
       ),
-      floatingActionButton: profile?.primaryRole.canCreateCustomers == true
+      floatingActionButton: (profile?.primaryRole.canCreateDeals == true ||
+              (profile?.roles.any((r) => r.canCreateDeals) ?? false))
           ? FloatingActionButton.extended(
               onPressed: () => _startNewPipeline(context, ref),
               icon: const Icon(Icons.add),
@@ -93,6 +94,9 @@ class CustomerDetailScreen extends ConsumerWidget {
       creatorId: customer.createdBy,
       assigneeId: customer.assignedTo,
     );
+
+    final canDelete = (profile?.primaryRole.canDeleteCustomer == true) ||
+        (profile?.roles.any((r) => r.canDeleteCustomer) ?? false);
 
     return SliverAppBar(
       expandedHeight: 180,
@@ -132,18 +136,18 @@ class CustomerDetailScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 4),
-        if (canEdit) ...[
+        if (canEdit)
           IconButton(
             icon: const Icon(Icons.edit_outlined, color: Colors.white),
             tooltip: 'Edit Customer',
             onPressed: () => _showEditCustomerModal(context, ref, customer),
           ),
+        if (canDelete)
           IconButton(
             icon: const Icon(Icons.delete_outline, color: Colors.white),
             tooltip: 'Delete or Deactivate Customer',
             onPressed: () => _showDeleteDeactivateModal(context, ref, customer),
           ),
-        ],
         const SizedBox(width: 6),
       ],
       flexibleSpace: LayoutBuilder(
@@ -156,7 +160,7 @@ class CustomerDetailScreen extends ConsumerWidget {
             centerTitle: false,
             titlePadding: EdgeInsets.only(
               left: 56,
-              right: canEdit ? 185 : 95,
+              right: (canEdit && canDelete) ? 185 : ((canEdit || canDelete) ? 140 : 95),
               bottom: 14,
             ),
             title: AnimatedOpacity(
@@ -400,7 +404,9 @@ class CustomerDetailScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                     _EmptyPipelinesState(
-                      onAdd: role?.canCreateCustomers == true
+                      onAdd: (role?.canCreateDeals == true ||
+                              (profile?.roles.any((r) => r.canCreateDeals) ??
+                                  false))
                           ? () => _startNewPipeline(context, ref)
                           : null,
                     ),

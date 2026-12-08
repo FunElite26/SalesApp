@@ -97,7 +97,8 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
         ? notifier.totalCount
         : (customersAsync.valueOrNull?.length ?? 0);
     final profile = ref.watch(currentProfileProvider);
-    final canCreate = profile?.primaryRole.canCreateCustomers ?? false;
+    final canCreate = (profile?.primaryRole.canCreateCustomers ?? false) ||
+        (profile?.roles.any((r) => r.canCreateCustomers) ?? false);
 
     return PopScope(
       canPop: false,

@@ -8,6 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/providers/supabase_provider.dart';
 import '../../../core/models/customer.dart';
+import '../../../core/models/user_role.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../providers/customers_provider.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/providers/connectivity_provider.dart';
@@ -390,6 +392,65 @@ class _CreateCustomerScreenState extends ConsumerState<CreateCustomerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final profile = ref.watch(currentProfileProvider);
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
+
+    if (!isAdmin) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('New Customer'),
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => context.pop(),
+          ),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 48,
+                  color: AppColors.textSecondary,
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Admin Access Required',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Only Admin can directly add customers from the Customers screen. Please add prospects or leads through CRM.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 14,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  onPressed: () => context.go('/crm/prospects'),
+                  icon: const Icon(Icons.people_alt_outlined),
+                  label: const Text('Go to CRM Prospects'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(

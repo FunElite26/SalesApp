@@ -11,6 +11,7 @@ import '../../data/qg_noc_repository.dart';
 import '../../models/qg_noc_builder_state.dart';
 import '../../models/qg_noc_document.dart';
 import '../../services/pdf_noc_builder.dart';
+import '../widgets/noc_copy_picker_dialog.dart';
 
 class NocHubScreen extends ConsumerStatefulWidget {
   const NocHubScreen({super.key});
@@ -416,46 +417,68 @@ class _NocHubScreenState extends ConsumerState<NocHubScreen> {
   }
 
   Future<void> _viewNocPdf(BuildContext context, QgNocDocument doc) async {
+    final chosenSigned = await NocCopyPickerDialog.show(
+      context,
+      hasSignatures: doc.hasSignatures,
+    );
+    if (chosenSigned == null || !context.mounted) return;
+
     try {
-      // Build PDF from payload snapshot
+      final basePayload = doc.toPayload(includeSignatures: chosenSigned);
+      final resolvedConfirmations = basePayload.confirmations.isNotEmpty
+          ? basePayload.confirmations
+          : (await QgNocRepository.instance.getProfileForProduct(doc.productName))
+              .confirmationLines
+              .map((l) => l.replaceAll('{Product}', doc.productName))
+              .toList();
       final payload = QgNocPayload(
-        companyName: doc.companySnapshot['company_name']?.toString() ?? 'INSIYA TRADING CORPORATION',
-        companyAddress: doc.companySnapshot['short_address']?.toString() ?? '',
-        companyEmail: doc.companySnapshot['email']?.toString() ?? '',
-        companyPhone: doc.companySnapshot['phone']?.toString() ?? '',
-        companyWebsite: doc.companySnapshot['website']?.toString() ?? '',
-        salutation: 'M/s',
-        customerName: doc.customerName,
-        address: doc.siteAddress,
-        productName: doc.productName,
-        subject: 'No Objection Certificate for Installation & Commissioning of ${doc.productName}.',
-        date: doc.issuedDate,
-        equipmentLabel: doc.productName,
-        equipmentLines: doc.equipmentLines,
-        workType: '${doc.productName} Installation work',
-        wiring: 'Done',
-        testing: 'Done',
-        remark: 'All Installation & Commissioning work Completed as per work order',
-        confirmations: doc.confirmations.isNotEmpty
-            ? doc.confirmations
-            : (await QgNocRepository.instance.getProfileForProduct(doc.productName))
-                .confirmationLines
-                .map((l) => l.replaceAll('{Product}', doc.productName))
-                .toList(),
-        closingSentence: doc.closingSentence ??
-            'This NOC is issued upon request for installation and operation of the ${doc.productName} System.',
-        wordingMode: doc.wordingMode,
-        quotationNumber: doc.quotationNumber,
+        companyName: basePayload.companyName,
+        companyAddress: basePayload.companyAddress,
+        companyEmail: basePayload.companyEmail,
+        companyPhone: basePayload.companyPhone,
+        companyWebsite: basePayload.companyWebsite,
+        logoUrl: basePayload.logoUrl,
+        stampImagePath: basePayload.stampImagePath,
+        salutation: basePayload.salutation,
+        customerName: basePayload.customerName,
+        recipient: basePayload.recipient,
+        address: basePayload.address,
+        productName: basePayload.productName,
+        subject: basePayload.subject,
+        date: basePayload.date,
+        quotationNumber: basePayload.quotationNumber,
+        installationTicketNo: basePayload.installationTicketNo,
+        installationDate: basePayload.installationDate,
+        equipmentLabel: basePayload.equipmentLabel,
+        equipmentLines: basePayload.equipmentLines,
+        workType: basePayload.workType,
+        leakage: basePayload.leakage,
+        wiring: basePayload.wiring,
+        testing: basePayload.testing,
+        remark: basePayload.remark,
+        confirmations: resolvedConfirmations,
+        closingSentence: basePayload.closingSentence.isNotEmpty
+            ? basePayload.closingSentence
+            : 'This NOC is issued upon request for installation and operation of the ${doc.productName} System.',
+        customerSignatureUrl: basePayload.customerSignatureUrl,
+        customerSignatoryName: basePayload.customerSignatoryName,
+        technicianSignatureUrl: basePayload.technicianSignatureUrl,
+        technicianName: basePayload.technicianName,
+        wordingMode: basePayload.wordingMode,
       );
 
-      final pdfBytes = await PdfNocBuilder.buildNocPdf(payload);
+      final pdfBytes = await PdfNocBuilder.buildNocPdf(
+        payload,
+        includeSignatures: chosenSigned,
+      );
+      final suffix = chosenSigned ? 'Signed' : 'Blank';
 
       if (context.mounted) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => PdfPreviewScreen(
               pdfBytes: pdfBytes,
-              fileName: '${doc.nocNumber.replaceAll('/', '_')}.pdf',
+              fileName: '${doc.nocNumber.replaceAll('/', '_')}_$suffix.pdf',
             ),
           ),
         );

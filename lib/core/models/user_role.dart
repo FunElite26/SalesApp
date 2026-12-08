@@ -102,7 +102,8 @@ enum UserRole {
       this == UserRole.manager ||
       this == UserRole.salesHead;
 
-  bool get canCreateCustomers => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead;
+  bool get canCreateCustomers => this == UserRole.admin;
+  bool get canCreateDeals => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead;
   bool get canEditCustomers => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead;
   bool get canCreateQuotation =>
       this == UserRole.admin ||
@@ -125,9 +126,7 @@ enum UserRole {
       this == UserRole.admin ||
       this == UserRole.serviceHead;
 
-  bool get canDeleteCustomer =>
-      this == UserRole.admin ||
-      this == UserRole.salesHead;
+  bool get canDeleteCustomer => this == UserRole.admin;
 
   bool get canViewProducts => true;
 

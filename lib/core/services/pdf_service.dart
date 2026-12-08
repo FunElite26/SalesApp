@@ -2725,6 +2725,15 @@ class PdfService {
                     ),
                   ],
                 ),
+                if (salesOrder.effectiveWarrantySummary != null &&
+                    salesOrder.effectiveWarrantySummary!.trim().isNotEmpty)
+                  pw.TableRow(
+                    children: [
+                      _metaCellRow(
+                          'Product Warranty', salesOrder.effectiveWarrantySummary),
+                      _metaCellRow('', ''),
+                    ],
+                  ),
               ],
             ),
             pw.SizedBox(height: 12),
@@ -2936,6 +2945,15 @@ class PdfService {
                     ),
                   ],
                 ),
+                if (salesOrder.effectiveWarrantySummary != null &&
+                    salesOrder.effectiveWarrantySummary!.trim().isNotEmpty)
+                  pw.TableRow(
+                    children: [
+                      _metaCellRow(
+                          'Product Warranty', salesOrder.effectiveWarrantySummary),
+                      _metaCellRow('', ''),
+                    ],
+                  ),
               ],
             ),
             pw.SizedBox(height: 8),
@@ -3270,6 +3288,7 @@ class PdfService {
                 billType: salesOrder.billType,
                 salesman: salesOrder.salesman,
                 partyContactPerson: salesOrder.partyContactPerson,
+                productWarranty: salesOrder.productWarranty,
                 lineItems: customLineItems,
                 subtotal: salesOrder.subtotal,
                 cgstRate: salesOrder.cgstRate,
@@ -3709,6 +3728,18 @@ class PdfService {
                           fontWeight: isBoldTitle ? pw.FontWeight.bold : pw.FontWeight.normal,
                         ),
                       ),
+                      if (!isBoq &&
+                          item.productWarranty != null &&
+                          item.productWarranty!.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 1),
+                        pw.Text(
+                          _cleanText('Warranty: ${item.productWarranty!.trim()}'),
+                          style: const pw.TextStyle(
+                            fontSize: 7,
+                            color: PdfColors.grey800,
+                          ),
+                        ),
+                      ],
                       if (!isBoq &&
                           item.remark != null &&
                           item.remark!.trim().isNotEmpty) ...[

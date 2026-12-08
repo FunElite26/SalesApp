@@ -19,6 +19,7 @@ import '../../../core/widgets/pdf_preview_screen.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/pipelines_provider.dart';
 import '../../../core/models/user_role.dart';
+import '../../../core/auth/role_access.dart';
 import '../../../core/providers/supabase_provider.dart';
 import '../../../core/services/pdf_service.dart';
 import '../../../core/utils/financial_year_helper.dart';
@@ -32,6 +33,7 @@ import '../../quotation_generator/models/qg_noc_builder_state.dart';
 import '../../quotation_generator/services/pdf_noc_builder.dart';
 import '../../quotation_generator/services/qg_noc_extractor.dart';
 import '../../quotation_generator/ui/widgets/noc_signatures_dialog.dart';
+import '../../quotation_generator/ui/widgets/noc_copy_picker_dialog.dart';
 import '../widgets/work_progress_box.dart';
 import '../../../core/widgets/sliding_marquee_text.dart';
 
@@ -640,8 +642,11 @@ class _PipelineDetailContentState
       if (pipeline.quotation?.status == QuotationStatus.pendingApproval) ...[
         _ApprovalAlertBanner(
           pipeline: pipeline,
-          canApprove:
-              profile?.roles.any((r) => r.canApproveQuotations) ?? false,
+          canApprove: RoleAccess.canApproveQuotationRecord(
+            profile,
+            pipeline.quotation,
+            pipelineCreatedBy: pipeline.createdBy,
+          ),
         ),
         const SizedBox(height: 16),
       ] else if (pipeline.quotation?.status == QuotationStatus.rejected) ...[
@@ -1171,12 +1176,16 @@ class _StepActionCard extends ConsumerWidget {
         (!hasData && (stepIndex > currentStepIndex)) || isStepBlockedByApproval;
 
     // A step is only visually "completed" if it actually has data filled in
-    final currentRoles = ref.watch(currentProfileProvider)?.roles ?? [];
+    final currentProfile = ref.watch(currentProfileProvider);
+    final currentRoles = currentProfile?.roles ?? [];
     final isAdmin = currentRoles.contains(UserRole.admin);
     final isSalesHead = currentRoles.contains(UserRole.salesHead);
     final is100PercentComplete = pipeline.status == PipelineStatus.completed;
-    final canApproveQuotations =
-        currentRoles.any((r) => r.canApproveQuotations);
+    final canApproveQuotations = RoleAccess.canApproveQuotationRecord(
+      currentProfile,
+      pipeline.quotation,
+      pipelineCreatedBy: pipeline.createdBy,
+    );
 
     final isSkippable = _stepKey != null;
     final isSkipped = isSkippable && pipeline.isStepSkipped(_stepKey!);
@@ -3402,17 +3411,28 @@ class _NocActionCardState extends ConsumerState<_NocActionCard> {
     }
   }
 
-  Future<void> _viewNocPdf(QgNocDocument doc) async {
+  Future<void> _viewNocPdf(QgNocDocument doc, {bool? includeSignatures}) async {
+    final chosenSigned = includeSignatures ??
+        await NocCopyPickerDialog.show(
+          context,
+          hasSignatures: doc.hasSignatures,
+        );
+    if (chosenSigned == null || !mounted) return;
+
     try {
-      final payload = doc.toPayload();
-      final pdfBytes = await PdfNocBuilder.buildNocPdf(payload);
+      final payload = doc.toPayload(includeSignatures: chosenSigned);
+      final pdfBytes = await PdfNocBuilder.buildNocPdf(
+        payload,
+        includeSignatures: chosenSigned,
+      );
+      final suffix = chosenSigned ? 'Signed' : 'Blank';
 
       if (mounted) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => PdfPreviewScreen(
               pdfBytes: pdfBytes,
-              fileName: '${doc.nocNumber.replaceAll('/', '_')}.pdf',
+              fileName: '${doc.nocNumber.replaceAll('/', '_')}_$suffix.pdf',
             ),
           ),
         );
@@ -3824,6 +3844,11 @@ class _NocActionCardState extends ConsumerState<_NocActionCard> {
     final bool isManagerOnly =
         (profile?.roles.contains(UserRole.manager) ?? false) &&
             !(profile?.roles.contains(UserRole.admin) ?? false);
+    final bool isSalesHeadOnly =
+        (profile?.primaryRole == UserRole.salesHead ||
+                (profile?.roles.contains(UserRole.salesHead) ?? false)) &&
+            !(profile?.primaryRole == UserRole.admin ||
+                (profile?.roles.contains(UserRole.admin) ?? false));
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -3869,7 +3894,7 @@ class _NocActionCardState extends ConsumerState<_NocActionCard> {
                     ),
                   ),
                 ),
-                if (!isManagerOnly) ...[
+                if (!isManagerOnly && !isSalesHeadOnly) ...[
                   const SizedBox(width: 8),
                   Tooltip(
                     message: 'Delete NOC Certificate',

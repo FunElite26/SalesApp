@@ -16,6 +16,10 @@ import '../widgets/pm_pdf_preview_modal.dart';
 import '../widgets/pm_excel_preview_modal.dart';
 import '../widgets/pm_excel_import_modal.dart';
 import '../widgets/pm_excel_bulk_update_modal.dart';
+import '../widgets/pm_payment_date_filter_bar.dart';
+import '../widgets/pm_card.dart';
+import '../widgets/pm_badge.dart';
+import '../../data/repositories/pm_ledger_repository.dart';
 
 class PmDashboardScreen extends ConsumerStatefulWidget {
   const PmDashboardScreen({super.key});
@@ -26,7 +30,9 @@ class PmDashboardScreen extends ConsumerStatefulWidget {
 
 class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
   String _searchQuery = '';
+  bool _showCustomerPayments = false;
   final _currencyFormat = NumberFormat('#,##,##0', 'en_IN');
+  final _dateFormat = DateFormat('dd MMM yyyy');
 
   @override
   Widget build(BuildContext context) {
@@ -228,6 +234,14 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
 
                             const SizedBox(height: 20),
 
+                            if (!isPurchase) ...[
+                              _buildViewModeToggle(),
+                              const SizedBox(height: 16),
+                            ],
+
+                            if (!isPurchase && _showCustomerPayments)
+                              _buildCustomerPaymentsSection(context)
+                            else ...[
                             // Table Title & Action Bar (Matching Screenshot 1)
                             LayoutBuilder(
                               builder: (context, actionConstraints) {
@@ -751,6 +765,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                                 }
                               },
                             ),
+                            ],
                           ],
                         ),
                       ),
@@ -762,6 +777,362 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildViewModeToggle() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildModeChip(
+            label: 'Project Directory',
+            icon: LucideIcons.folderKanban,
+            selected: !_showCustomerPayments,
+            onTap: () => setState(() => _showCustomerPayments = false),
+          ),
+          const SizedBox(width: 4),
+          _buildModeChip(
+            label: 'Customer Payments',
+            icon: LucideIcons.indianRupee,
+            selected: _showCustomerPayments,
+            onTap: () => setState(() => _showCustomerPayments = true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildModeChip({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF005CE6) : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: selected ? Colors.white : const Color(0xFF64748B),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : const Color(0xFF475569),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerPaymentsSection(BuildContext context) {
+    final pm = context.pm;
+    final dateFilter = ref.watch(customerPaymentsDateFilterProvider);
+    final paymentsAsync = ref.watch(pmCustomerPaymentsListProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PmCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Customer Payments',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Filter customer payments by week, month, or custom date range',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh Payments',
+                    icon: const Icon(LucideIcons.refreshCw, size: 16),
+                    onPressed: () =>
+                        ref.invalidate(pmCustomerPaymentsListProvider),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PmPaymentDateFilterBar(
+                filter: dateFilter,
+                onChanged: (next) {
+                  ref.read(customerPaymentsDateFilterProvider.notifier).state =
+                      next;
+                },
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        paymentsAsync.when(
+          loading: () => const Center(
+            child: Padding(
+              padding: EdgeInsets.all(32),
+              child: CircularProgressIndicator(),
+            ),
+          ),
+          error: (err, _) => PmCard(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'Error loading customer payments: $err',
+              style: TextStyle(color: pm.destructive),
+            ),
+          ),
+          data: (allPayments) {
+            final q = _searchQuery.toLowerCase();
+            final payments = q.isEmpty
+                ? allPayments
+                : allPayments.where((p) {
+                    return p.siteName.toLowerCase().contains(q) ||
+                        (p.partyName?.toLowerCase().contains(q) ?? false) ||
+                        (p.entry.particulars?.toLowerCase().contains(q) ??
+                            false) ||
+                        (p.entry.paymentType?.toLowerCase().contains(q) ??
+                            false) ||
+                        p.idNo.toString().contains(q);
+                  }).toList();
+
+            final totalCollected = payments.fold<double>(
+              0.0,
+              (sum, p) => sum + p.entry.paymentReceived,
+            );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        '${payments.length} Payment${payments.length == 1 ? '' : 's'} (${dateFilter.rangeSummary})',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF166534),
+                        ),
+                      ),
+                      Text(
+                        'Total: ₹${_currencyFormat.format(totalCollected)}',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF15803D),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (payments.isEmpty)
+                  PmCard(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: 40, horizontal: 16),
+                    child: Center(
+                      child: Column(
+                        children: [
+                          Icon(
+                            LucideIcons.wallet,
+                            size: 38,
+                            color: pm.mutedForeground.withValues(alpha: 0.5),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            'No customer payments found for ${dateFilter.rangeSummary}.',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: pm.foreground,
+                            ),
+                          ),
+                          if (dateFilter.isActive) ...[
+                            const SizedBox(height: 8),
+                            TextButton(
+                              onPressed: () {
+                                ref
+                                    .read(customerPaymentsDateFilterProvider
+                                        .notifier)
+                                    .state = const PmPaymentDateFilter();
+                              },
+                              child: const Text('Show All Payments'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  ...payments.map((PmCustomerPaymentItem item) {
+                    final e = item.entry;
+                    final displayParty =
+                        (item.partyName != null && item.partyName!.isNotEmpty)
+                            ? item.partyName!
+                            : item.siteName;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: PmCard(
+                        padding: const EdgeInsets.all(12),
+                        onTap: () =>
+                            context.push('/pm/projects/${item.projectId}'),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFECFDF5),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Center(
+                                child: Icon(
+                                  LucideIcons.arrowDownLeft,
+                                  size: 18,
+                                  color: Color(0xFF16A34A),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          displayParty,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF0F172A),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      PmBadge(
+                                        label: '#${item.idNo}',
+                                        variant: PmBadgeVariant.secondary,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        _dateFormat.format(e.date),
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF475569),
+                                        ),
+                                      ),
+                                      Text(
+                                        '• ${(e.paymentType ?? "ONLINE").toUpperCase()}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                      ),
+                                      if (e.particulars != null &&
+                                          e.particulars!.trim().isNotEmpty)
+                                        Text(
+                                          '• ${e.particulars!}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: Color(0xFF64748B),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '+ ₹${_currencyFormat.format(e.paymentReceived)}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF16A34A),
+                                  ),
+                                ),
+                                const Icon(
+                                  LucideIcons.chevronRight,
+                                  size: 14,
+                                  color: Color(0xFF94A3B8),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }

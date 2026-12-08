@@ -268,6 +268,11 @@ final routerProvider = Provider<GoRouter>((ref) {
               profile.roles.contains(UserRole.serviceHead);
           final bool isAdminOrManager = isAdmin || isManager;
 
+          // Guard Direct Customer Creation: strictly Admin only (others add via CRM)
+          if (location == AppRoutes.createCustomer && !isAdmin) {
+            return AppRoutes.customers;
+          }
+
           // Guard Admin screens: strictly admin (Manager & Service Head cannot access Admin Panel or /admin routes, except pdfList)
           if (location.startsWith('/admin')) {
             if (location == AppRoutes.pdfList &&

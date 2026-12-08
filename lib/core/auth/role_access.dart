@@ -3,6 +3,7 @@
 import '../models/profile.dart';
 import '../models/user_role.dart';
 import '../models/pipeline.dart';
+import '../models/quotation.dart';
 import '../models/customer.dart';
 
 /// Centralized Role & Permission Access Helper
@@ -277,5 +278,47 @@ class RoleAccess {
   static bool canManageConfiguration(dynamic profileOrRoles) {
     final roles = _roles(profileOrRoles);
     return roles.contains(UserRole.admin);
+  }
+
+  /// Whether [profile] can manually approve or reject a specific [quotation].
+  /// - Admins can approve/reject any quotation.
+  /// - Sales Head can manually approve/reject quotations submitted by Sales Executives,
+  ///   but CANNOT approve quotations created/submitted by Sales Head (or themselves) —
+  ///   those require Admin approval.
+  static bool canApproveQuotationRecord(
+    Profile? profile,
+    Quotation? quotation, {
+    String? pipelineCreatedBy,
+  }) {
+    if (profile == null) return false;
+    final roles = _roles(profile);
+    if (roles.contains(UserRole.admin)) return true;
+
+    final hasApproveRole = roles.any((r) => r.canApproveQuotations);
+    if (!hasApproveRole) return false;
+
+    final submittedRole =
+        quotation?.productSpecs['submitted_by_role']?.toString();
+    final submittedById =
+        quotation?.productSpecs['submitted_by_id']?.toString();
+
+    if (submittedRole == UserRole.salesHead.value) {
+      return false;
+    }
+    if (submittedById != null && submittedById == profile.id) {
+      return false;
+    }
+    if (submittedById == null) {
+      if (pipelineCreatedBy != null && pipelineCreatedBy == profile.id) {
+        return false;
+      }
+      final salesman = quotation?.salesman?.trim().toLowerCase();
+      final fullName = profile.fullName.trim().toLowerCase();
+      if (salesman != null && salesman.isNotEmpty && salesman == fullName) {
+        return false;
+      }
+    }
+
+    return true;
   }
 }

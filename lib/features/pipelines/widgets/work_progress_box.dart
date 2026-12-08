@@ -28,6 +28,7 @@ import '../../quotation_generator/models/qg_noc_builder_state.dart';
 import '../../quotation_generator/services/pdf_noc_builder.dart';
 import '../../quotation_generator/services/qg_noc_extractor.dart';
 import '../../quotation_generator/ui/widgets/noc_signatures_dialog.dart';
+import '../../quotation_generator/ui/widgets/noc_copy_picker_dialog.dart';
 import '../../quotation/services/quotation_pdf_launcher.dart';
 
 /// Helper service for Work Progress metadata persistence & live evaluations.
@@ -1279,7 +1280,14 @@ class _WorkProgressBoxState extends ConsumerState<WorkProgressBox> {
     );
   }
 
-  Future<void> _viewNocPdf(QgNocDocument doc) async {
+  Future<void> _viewNocPdf(QgNocDocument doc, {bool? includeSignatures}) async {
+    final chosenSigned = includeSignatures ??
+        await NocCopyPickerDialog.show(
+          context,
+          hasSignatures: doc.hasSignatures,
+        );
+    if (chosenSigned == null || !mounted) return;
+
     try {
       showDialog(
         context: context,
@@ -1287,8 +1295,12 @@ class _WorkProgressBoxState extends ConsumerState<WorkProgressBox> {
         builder: (_) => const Center(child: CircularProgressIndicator()),
       );
 
-      final payload = doc.toPayload();
-      final pdfBytes = await PdfNocBuilder.buildNocPdf(payload);
+      final payload = doc.toPayload(includeSignatures: chosenSigned);
+      final pdfBytes = await PdfNocBuilder.buildNocPdf(
+        payload,
+        includeSignatures: chosenSigned,
+      );
+      final suffix = chosenSigned ? 'Signed' : 'Blank';
 
       if (mounted) Navigator.of(context, rootNavigator: true).pop();
 
@@ -1297,7 +1309,7 @@ class _WorkProgressBoxState extends ConsumerState<WorkProgressBox> {
           MaterialPageRoute(
             builder: (_) => PdfPreviewScreen(
               pdfBytes: pdfBytes,
-              fileName: '${doc.nocNumber.replaceAll('/', '_')}.pdf',
+              fileName: '${doc.nocNumber.replaceAll('/', '_')}_$suffix.pdf',
             ),
           ),
         );
@@ -1498,7 +1510,7 @@ class _WorkProgressBoxState extends ConsumerState<WorkProgressBox> {
           ),
         );
 
-        _viewNocPdf(issuedDoc);
+        _viewNocPdf(issuedDoc, includeSignatures: true);
       }
     } catch (e) {
       if (mounted) {

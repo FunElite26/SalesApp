@@ -14,6 +14,7 @@ import '../../../core/models/customer.dart';
 import '../../../core/models/product.dart';
 import '../../../core/models/pipeline.dart';
 import '../../../core/models/user_role.dart';
+import '../../../core/auth/role_access.dart';
 import '../../../core/widgets/inventory_autocomplete.dart';
 import '../../../core/widgets/searchable_dropdown.dart';
 import '../../../core/providers/supabase_provider.dart';
@@ -1346,9 +1347,12 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
 
         if (quotationData != null) {
           _existingQuotation = Quotation.fromJson(quotationData);
-          final isSales = profile?.primaryRole == UserRole.sales;
           if (_existingQuotation!.status == QuotationStatus.pendingApproval) {
-            _isEditing = !isSales;
+            _isEditing = RoleAccess.canApproveQuotationRecord(
+              profile,
+              _existingQuotation,
+              pipelineCreatedBy: _pipeline?.createdBy,
+            );
           } else {
             _isEditing = !_existingQuotation!.isConfirmed;
           }
@@ -1570,9 +1574,13 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       final supabase = ref.read(supabaseClientProvider);
       final profile = ref.read(currentProfileProvider);
 
-      if (profile?.primaryRole != UserRole.salesHead &&
-          profile?.primaryRole != UserRole.admin) {
-        throw Exception('Only Sales Head or Admin can approve quotations');
+      if (!RoleAccess.canApproveQuotationRecord(
+        profile,
+        _existingQuotation,
+        pipelineCreatedBy: _pipeline?.createdBy,
+      )) {
+        throw Exception(
+            'Only Admin can approve quotations created by Sales Head');
       }
 
       if (_existingQuotation == null) {
@@ -1688,9 +1696,13 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       final supabase = ref.read(supabaseClientProvider);
       final profile = ref.read(currentProfileProvider);
 
-      if (profile?.primaryRole != UserRole.salesHead &&
-          profile?.primaryRole != UserRole.admin) {
-        throw Exception('Only Sales Head or Admin can reject quotations');
+      if (!RoleAccess.canApproveQuotationRecord(
+        profile,
+        _existingQuotation,
+        pipelineCreatedBy: _pipeline?.createdBy,
+      )) {
+        throw Exception(
+            'Only Admin can reject quotations created by Sales Head');
       }
 
       if (_existingQuotation == null) {
@@ -1777,20 +1789,27 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       return;
     }
 
-    final isSales = profile?.primaryRole == UserRole.sales;
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isSalesHead = !isAdmin &&
+        (profile?.primaryRole == UserRole.salesHead ||
+            (profile?.roles.contains(UserRole.salesHead) ?? false));
+    final requiresApproval = !isAdmin;
 
     // Show confirmation dialog
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isSales ? 'Submit for Approval' : 'Confirm Quotation'),
+        title: Text(requiresApproval ? 'Submit for Approval' : 'Confirm Quotation'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isSales
-                  ? 'Submit this quotation to Sales Head / Admin for approval?'
+              requiresApproval
+                  ? (isSalesHead
+                      ? 'Submit this quotation to Admin for manual approval?'
+                      : 'Submit this quotation to Sales Head / Admin for approval?')
                   : 'Once confirmed, a PDF will be generated and the Sales Order step will be unlocked. Are you sure?',
               style: const TextStyle(fontFamily: 'Inter', height: 1.5),
             ),
@@ -1823,7 +1842,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isSales ? 'Submit' : 'Confirm & Generate PDF'),
+            child: Text(requiresApproval ? 'Submit' : 'Confirm & Generate PDF'),
           ),
         ],
       ),
@@ -1836,7 +1855,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       // First save/upsert
       final quotationId = await _upsertQuotation(confirmed: true);
       final supabase = ref.read(supabaseClientProvider);
-      if (isSales) {
+      if (requiresApproval) {
         if (widget.pipelineId != null) {
           // Write audit log for submission
           await supabase.from('step_audit_log').insert({
@@ -1847,11 +1866,13 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
             'notes': 'Quotation submitted for approval. Total: ₹$_grandTotal',
           });
 
-          // Notify admins and sales heads
+          // Notify admins (and sales heads if not submitted by sales head)
+          final targetRoles = isSalesHead ? ['admin'] : ['admin', 'sales_head'];
           final adminsAndHeads = await supabase
               .from('profiles')
               .select('id')
-              .inFilter('role', ['admin', 'sales_head']).eq('is_active', true);
+              .inFilter('role', targetRoles)
+              .eq('is_active', true);
 
           if (adminsAndHeads.isNotEmpty) {
             final notifications = adminsAndHeads
@@ -2161,6 +2182,22 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       assignedRevisionNumber = '$_baseQuotationNumber-R${_currentRevision - 1}';
     }
 
+    final profile = ref.read(currentProfileProvider);
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isSalesHeadSubmitter = !isAdmin &&
+        (profile?.primaryRole == UserRole.salesHead ||
+            (profile?.roles.contains(UserRole.salesHead) ?? false));
+    final currentUid = supabase.auth.currentUser?.id;
+    if (currentUid != null) {
+      specs['submitted_by_id'] = currentUid;
+      specs['submitted_by_role'] = isAdmin
+          ? UserRole.admin.value
+          : (isSalesHeadSubmitter
+              ? UserRole.salesHead.value
+              : (profile?.primaryRole.value ?? UserRole.sales.value));
+    }
+
     final data = {
       if (widget.pipelineId != null) 'pipeline_id': widget.pipelineId,
       if (effectiveLeadId != null) 'lead_id': effectiveLeadId,
@@ -2206,9 +2243,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
           ? null
           : _termsController.text.trim(),
       'status': confirmed
-          ? (ref.read(currentProfileProvider)?.primaryRole == UserRole.sales
-              ? 'pending_approval'
-              : 'confirmed')
+          ? (isAdmin ? 'confirmed' : 'pending_approval')
           : 'draft',
       'sales_order_no': null,
       'order_date': _orderDate.toIso8601String(),
@@ -2546,10 +2581,18 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
     final isPendingApproval =
         _existingQuotation?.status == QuotationStatus.pendingApproval;
     final profile = ref.watch(currentProfileProvider);
-    final isSales = profile?.primaryRole == UserRole.sales;
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isSalesHead = !isAdmin &&
+        (profile?.primaryRole == UserRole.salesHead ||
+            (profile?.roles.contains(UserRole.salesHead) ?? false));
+    final canApproveThis = RoleAccess.canApproveQuotationRecord(
+      profile,
+      _existingQuotation,
+      pipelineCreatedBy: _pipeline?.createdBy,
+    );
     final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) && !(profile?.roles.contains(UserRole.admin) ?? false);
-    final isAdminOrSalesHead = (profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false)) ||
-        (profile?.primaryRole == UserRole.salesHead || (profile?.roles.contains(UserRole.salesHead) ?? false));
+    final isAdminOrSalesHead = isAdmin || isSalesHead;
     final canEditItemRateAndName = !isManagerOnly && ((widget.leadId == null) || isAdminOrSalesHead);
     final enabled = _isEditing && !isManagerOnly;
     final currencyFormat = NumberFormat('#,##,##0.00', 'en_IN');
@@ -2965,7 +3008,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
             const SizedBox(height: 24),
 
             // Action buttons
-            if (enabled)
+            if (enabled && (!isPendingApproval || canApproveThis))
               Column(
                 children: [
                   SizedBox(
@@ -2996,9 +3039,9 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
                               ? 'Approve & Confirm'
                               : (isConfirmed
                                   ? 'Update Quotation & Print PDF'
-                                  : (isSales
-                                      ? 'Submit for Approval'
-                                      : 'Confirm Quotation & Generate PDF')))),
+                                  : (isAdmin
+                                      ? 'Confirm Quotation & Generate PDF'
+                                      : 'Submit for Approval')))),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isPendingApproval
                             ? AppColors.success
@@ -3008,7 +3051,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
                       ),
                     ),
                   ),
-                  if (isPendingApproval) ...[
+                  if (isPendingApproval && canApproveThis) ...[
                     const SizedBox(height: 12),
                     SizedBox(
                       width: double.infinity,
@@ -3031,7 +3074,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
                   ],
                 ],
               ),
-            if (isPendingApproval && isSales)
+            if (isPendingApproval && !canApproveThis)
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
@@ -3039,14 +3082,16 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: AppColors.warning.withOpacity(0.3)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.hourglass_empty, color: AppColors.warning),
-                    SizedBox(width: 10),
+                    const Icon(Icons.hourglass_empty, color: AppColors.warning),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Quotation submitted. Pending approval from Sales Head / Admin.',
-                        style: TextStyle(
+                        isSalesHead
+                            ? 'Quotation submitted. Pending manual approval from Admin.'
+                            : 'Quotation submitted. Pending approval from Sales Head / Admin.',
+                        style: const TextStyle(
                           fontFamily: 'Inter',
                           fontSize: 13,
                           color: AppColors.warning,

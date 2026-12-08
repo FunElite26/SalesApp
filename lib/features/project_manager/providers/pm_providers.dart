@@ -15,6 +15,7 @@ import '../data/repositories/pm_purchases_repository.dart';
 import '../data/repositories/pm_ledger_repository.dart';
 import '../data/repositories/pm_daily_transactions_repository.dart';
 import '../data/models/pm_transaction_purpose.dart';
+import '../presentation/widgets/pm_payment_date_filter_bar.dart';
 import 'pm_company_provider.dart';
 
 // -----------------------------------------------------------------------------
@@ -247,6 +248,27 @@ final pmDailyTransactionsListProvider = FutureProvider.autoDispose<List<PmDailyT
 final pmTransactionPurposesProvider = FutureProvider.autoDispose<List<PmTransactionPurpose>>((ref) async {
   final repo = ref.watch(pmDailyTransactionsRepositoryProvider);
   return repo.getTransactionPurposes();
+});
+
+// -----------------------------------------------------------------------------
+// CUSTOMER PAYMENTS DATE FILTER & LIST (Project Manager)
+// -----------------------------------------------------------------------------
+final customerPaymentsDateFilterProvider =
+    StateProvider<PmPaymentDateFilter>((ref) {
+  return const PmPaymentDateFilter();
+});
+
+final pmCustomerPaymentsListProvider =
+    FutureProvider.autoDispose<List<PmCustomerPaymentItem>>((ref) async {
+  final repo = ref.watch(pmLedgerRepositoryProvider);
+  final activeCompany = ref.watch(pmActiveCompanyProvider);
+  final filter = ref.watch(customerPaymentsDateFilterProvider);
+
+  return repo.getCustomerPayments(
+    companyId: activeCompany.id,
+    startDate: filter.startDate,
+    endDate: filter.endDate,
+  );
 });
 
 // -----------------------------------------------------------------------------

@@ -328,7 +328,8 @@ class SalesDashboardScreen extends ConsumerWidget {
                         onTap: () => context.push('/crm/dashboard'),
                       ),
                       if (!isSalesRole &&
-                          (profile?.primaryRole.canCreateCustomers ?? false))
+                          ((profile?.primaryRole.canCreateCustomers ?? false) ||
+                              roles.any((r) => r.canCreateCustomers)))
                         _QuickActionBtn(
                           icon: Icons.business_outlined,
                           label: 'New Customer',

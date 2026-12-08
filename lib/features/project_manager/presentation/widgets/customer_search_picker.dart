@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/models/customer.dart';
+import '../../../../core/models/user_role.dart';
 import '../../../../core/router/app_router.dart';
+import '../../../auth/providers/auth_provider.dart';
 import '../../../customers/providers/customers_provider.dart';
 import '../../providers/pm_providers.dart';
 import '../theme/pm_tokens.dart';
@@ -44,6 +46,9 @@ class _CustomerSearchPickerState extends ConsumerState<CustomerSearchPicker> {
   Widget build(BuildContext context) {
     final pm = context.pm;
     final customer = widget.selectedCustomer;
+    final profile = ref.watch(currentProfileProvider);
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -59,24 +64,25 @@ class _CustomerSearchPickerState extends ConsumerState<CustomerSearchPicker> {
                 color: pm.foreground,
               ),
             ),
-            TextButton.icon(
-              onPressed: () async {
-                // Deep link to existing create customer flow
-                final created =
-                    await context.push<Customer>(AppRoutes.createCustomer);
-                if (created != null) {
-                  widget.onCustomerSelected(created);
-                } else {
-                  // Refresh customers list so if created without return, it's immediately available
-                  ref.read(customersNotifierProvider.notifier).refresh();
-                }
-              },
-              icon: const Icon(LucideIcons.plus, size: 14),
-              label: const Text(
-                'New Customer',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            if (isAdmin)
+              TextButton.icon(
+                onPressed: () async {
+                  // Deep link to existing create customer flow
+                  final created =
+                      await context.push<Customer>(AppRoutes.createCustomer);
+                  if (created != null) {
+                    widget.onCustomerSelected(created);
+                  } else {
+                    // Refresh customers list so if created without return, it's immediately available
+                    ref.read(customersNotifierProvider.notifier).refresh();
+                  }
+                },
+                icon: const Icon(LucideIcons.plus, size: 14),
+                label: const Text(
+                  'New Customer',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 6),
@@ -284,20 +290,23 @@ class _CustomerSearchModalState extends ConsumerState<_CustomerSearchModal> {
                               style: TextStyle(
                                   color: pm.mutedForeground, fontSize: 13),
                             ),
-                            const SizedBox(height: 12),
-                            PmButton(
-                              size: PmButtonSize.sm,
-                              onPressed: () async {
-                                Navigator.of(context).pop();
-                                final created = await context
-                                    .push<Customer>(AppRoutes.createCustomer);
-                                if (created != null) {
-                                  widget.onSelected(created);
-                                }
-                              },
-                              child:
-                                  const Text('+ Create Customer in SalesApp'),
-                            ),
+                            if (ref.read(currentProfileProvider)?.primaryRole == UserRole.admin ||
+                                (ref.read(currentProfileProvider)?.roles.contains(UserRole.admin) ?? false)) ...[
+                              const SizedBox(height: 12),
+                              PmButton(
+                                size: PmButtonSize.sm,
+                                onPressed: () async {
+                                  Navigator.of(context).pop();
+                                  final created = await context
+                                      .push<Customer>(AppRoutes.createCustomer);
+                                  if (created != null) {
+                                    widget.onSelected(created);
+                                  }
+                                },
+                                child:
+                                    const Text('+ Create Customer in SalesApp'),
+                              ),
+                            ],
                           ],
                         ),
                       );

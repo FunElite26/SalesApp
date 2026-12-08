@@ -15,6 +15,7 @@ import '../../data/services/pm_pdf_service.dart';
 import '../../data/services/pm_excel_service.dart';
 import '../../../../core/widgets/pdf_preview_screen.dart';
 import '../../../../core/widgets/export_preview_dialog.dart';
+import '../widgets/pm_payment_date_filter_bar.dart';
 
 class PmLedgerTab extends ConsumerStatefulWidget {
   final String recordId;
@@ -37,6 +38,7 @@ class PmLedgerTab extends ConsumerStatefulWidget {
 class _PmLedgerTabState extends ConsumerState<PmLedgerTab> {
   final _currencyFormat = NumberFormat('#,##,##0', 'en_IN');
   final _dateFormat = DateFormat('dd/MM/yyyy');
+  PmPaymentDateFilter _dateFilter = const PmPaymentDateFilter();
 
   void _showAddEditDialog([PmLedgerEntry? entry, int? nextSr]) {
     showDialog(
@@ -148,7 +150,11 @@ class _PmLedgerTabState extends ConsumerState<PmLedgerTab> {
       error: (err, _) => Center(
           child: Text('Error loading ledger: $err',
               style: TextStyle(color: pm.destructive))),
-      data: (entries) {
+      data: (allEntries) {
+        final entries = allEntries
+            .where((e) => _dateFilter.matches(e.date))
+            .toList();
+
         // Calculate totals for footer
         double totalSalesM = 0;
         double totalMOutward = 0;
@@ -557,7 +563,12 @@ class _PmLedgerTabState extends ConsumerState<PmLedgerTab> {
                         ],
                       ),
                     const SizedBox(height: 16),
-                    if (entries.isEmpty)
+                    PmPaymentDateFilterBar(
+                      filter: _dateFilter,
+                      onChanged: (f) => setState(() => _dateFilter = f),
+                      padding: const EdgeInsets.only(bottom: 14),
+                    ),
+                    if (allEntries.isEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(vertical: 40),
                         child: Center(
@@ -587,6 +598,32 @@ class _PmLedgerTabState extends ConsumerState<PmLedgerTab> {
                                           fontWeight: FontWeight.bold,
                                           fontSize: 13)),
                                 ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    else if (entries.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 36),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              Icon(LucideIcons.calendarX2,
+                                  size: 38,
+                                  color: const Color(0xFF94A3B8)
+                                      .withValues(alpha: 0.6)),
+                              const SizedBox(height: 10),
+                              Text(
+                                'No entries found for ${_dateFilter.rangeSummary}.',
+                                style: const TextStyle(color: Color(0xFF64748B)),
+                              ),
+                              const SizedBox(height: 10),
+                              TextButton.icon(
+                                onPressed: () => setState(
+                                    () => _dateFilter = const PmPaymentDateFilter()),
+                                icon: const Icon(LucideIcons.rotateCcw, size: 14),
+                                label: const Text('Show All Entries'),
                               ),
                             ],
                           ),
@@ -2422,7 +2459,7 @@ class _EditDropdownOptionsDialogState
   }
 }
 
-class _FullScreenLedgerDialog extends ConsumerWidget {
+class _FullScreenLedgerDialog extends ConsumerStatefulWidget {
   final String recordId;
   final dynamic project;
   final bool isPurchase;
@@ -2440,9 +2477,18 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final entriesAsync = ref
-        .watch(pmLedgerEntriesProvider((id: recordId, isPurchase: isPurchase)));
+  ConsumerState<_FullScreenLedgerDialog> createState() =>
+      _FullScreenLedgerDialogState();
+}
+
+class _FullScreenLedgerDialogState
+    extends ConsumerState<_FullScreenLedgerDialog> {
+  PmPaymentDateFilter _dateFilter = const PmPaymentDateFilter();
+
+  @override
+  Widget build(BuildContext context) {
+    final entriesAsync = ref.watch(pmLedgerEntriesProvider(
+        (id: widget.recordId, isPurchase: widget.isPurchase)));
     final activeCompany = ref.watch(pmActiveCompanyProvider);
     final currencyFormat = NumberFormat('#,##,##0', 'en_IN');
     final dateFormat = DateFormat('dd/MM/yyyy');
@@ -2481,7 +2527,7 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                         Row(
                           children: [
                             Text(
-                              project.siteName ?? 'Ledger Records',
+                              widget.project.siteName ?? 'Ledger Records',
                               style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800,
@@ -2496,7 +2542,7 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(9999),
                               ),
                               child: Text(
-                                '#${project.idNo}',
+                                '#${widget.project.idNo}',
                                 style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -2519,7 +2565,7 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                     children: [
                       // Add Entry
                       InkWell(
-                        onTap: () => onAddEdit(null),
+                        onTap: () => widget.onAddEdit(null),
                         borderRadius: BorderRadius.circular(9999),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -2575,15 +2621,51 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                 ],
               ),
             ),
+            // Date Filter Bar in Full Screen Dialog
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(bottom: BorderSide(color: Color(0xFFE2E8F0))),
+              ),
+              child: PmPaymentDateFilterBar(
+                filter: _dateFilter,
+                onChanged: (f) => setState(() => _dateFilter = f),
+              ),
+            ),
             // Body
             Expanded(
               child: entriesAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (err, _) => Center(child: Text('Error: $err')),
-                data: (entries) {
-                  if (entries.isEmpty) {
+                data: (allEntries) {
+                  if (allEntries.isEmpty) {
                     return const Center(
                         child: Text('No ledger entries recorded yet.'));
+                  }
+
+                  final entries = allEntries
+                      .where((e) => _dateFilter.matches(e.date))
+                      .toList();
+                  if (entries.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'No entries found for ${_dateFilter.rangeSummary}.',
+                            style: const TextStyle(color: Color(0xFF64748B)),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => setState(
+                                () => _dateFilter = const PmPaymentDateFilter()),
+                            child: const Text('Show All Entries'),
+                          ),
+                        ],
+                      ),
+                    );
                   }
 
                   double totalSalesM = 0;
@@ -2863,7 +2945,7 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                                       Tooltip(
                                         message: 'Edit Entry',
                                         child: InkWell(
-                                          onTap: () => onAddEdit(e),
+                                          onTap: () => widget.onAddEdit(e),
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           child: Container(
@@ -2887,7 +2969,7 @@ class _FullScreenLedgerDialog extends ConsumerWidget {
                                       Tooltip(
                                         message: 'Delete Entry',
                                         child: InkWell(
-                                          onTap: () => onDelete(e.id),
+                                          onTap: () => widget.onDelete(e.id),
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           child: Container(

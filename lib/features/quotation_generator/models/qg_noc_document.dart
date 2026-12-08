@@ -118,7 +118,13 @@ class QgNocDocument {
       ? equipmentLines.map((e) => '${e.model} (${e.quantity} ${e.uom})').join(', ')
       : productName;
 
-  QgNocPayload toPayload() {
+  bool get hasSignatures =>
+      (customerSignatureUrl != null && customerSignatureUrl!.isNotEmpty) ||
+      (technicianSignatureUrl != null && technicianSignatureUrl!.isNotEmpty) ||
+      (customerSignatoryName != null && customerSignatoryName!.isNotEmpty) ||
+      (technicianName != null && technicianName!.isNotEmpty);
+
+  QgNocPayload toPayload({bool includeSignatures = true}) {
     return QgNocPayload(
       companyName: companySnapshot['company_name']?.toString() ?? 'INSIYA TRADING CORPORATION',
       companyAddress: companySnapshot['short_address']?.toString() ?? companySnapshot['company_address']?.toString() ?? '',
@@ -146,10 +152,10 @@ class QgNocDocument {
       remark: payload['remark']?.toString() ?? 'All Installation & Commissioning work Completed as per work order',
       confirmations: confirmations,
       closingSentence: closingSentence ?? '',
-      customerSignatureUrl: customerSignatureUrl,
-      customerSignatoryName: customerSignatoryName,
-      technicianSignatureUrl: technicianSignatureUrl,
-      technicianName: technicianName,
+      customerSignatureUrl: includeSignatures ? customerSignatureUrl : null,
+      customerSignatoryName: includeSignatures ? customerSignatoryName : null,
+      technicianSignatureUrl: includeSignatures ? technicianSignatureUrl : null,
+      technicianName: includeSignatures ? technicianName : null,
       wordingMode: wordingMode,
     );
   }

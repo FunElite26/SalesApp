@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/models/customer.dart';
+import '../../../core/models/inventory_item.dart';
 import '../../../core/models/product.dart';
 import '../../../core/models/sales_order.dart';
 import '../../../core/models/pipeline.dart';
@@ -141,6 +142,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
       (item['uom'] as TextEditingController).dispose();
       (item['rate'] as TextEditingController).dispose();
       (item['disc_percent'] as TextEditingController).dispose();
+      (item['product_warranty'] as TextEditingController?)?.dispose();
       (item['remark'] as TextEditingController?)?.dispose();
     }
     for (final item in _supplementaryItems) {
@@ -188,6 +190,15 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
         _quotation = Quotation.fromJson(quotationData);
       }
 
+      // Load inventory items to resolve per-item warranty defaults without
+      // mutating inventory when edited on this Sales Order.
+      List<InventoryItem> inventoryItems = [];
+      try {
+        inventoryItems = await ref.read(inventoryProvider.future);
+      } catch (_) {
+        inventoryItems = ref.read(inventoryProvider).value ?? const [];
+      }
+
       // Load existing sales order if it exists
       final soData = await supabase
           .from('sales_orders')
@@ -229,6 +240,14 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
 
         // Prefill line items
         for (final item in _existingSalesOrder!.lineItems) {
+          final resolvedWarranty =
+              (item.productWarranty != null &&
+                      item.productWarranty!.trim().isNotEmpty)
+                  ? item.productWarranty!.trim()
+                  : (SalesOrderLineItem.resolveWarrantyFromInventory(
+                          item.description, inventoryItems) ??
+                      _existingSalesOrder!.productWarranty ??
+                      '');
           _lineItems.add({
             'description': TextEditingController(text: item.description),
             'hsn_sac': TextEditingController(text: item.hsnSac ?? ''),
@@ -239,6 +258,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
             'rate': TextEditingController(text: InventoryAutocomplete.formatIndianPrice(item.rate)),
             'disc_percent':
                 TextEditingController(text: item.discPercent.toString()),
+            'product_warranty': TextEditingController(text: resolvedWarranty),
             'remark': TextEditingController(text: item.remark ?? ''),
           });
         }
@@ -286,8 +306,14 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
           _cgstRate = _quotation!.cgstRate;
           _sgstRate = _quotation!.sgstRate;
 
-          // Prefill line items from quotation
+          // Prefill line items from quotation (resolving inventory warranty)
           for (final item in _quotation!.lineItems) {
+            final resolvedWarranty =
+                SalesOrderLineItem.resolveWarrantyFromInventory(
+                      item.description,
+                      inventoryItems,
+                    ) ??
+                    '';
             _lineItems.add({
               'description': TextEditingController(text: item.description),
               'hsn_sac':
@@ -299,6 +325,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
               'rate': TextEditingController(
                   text: InventoryAutocomplete.formatIndianPrice(item.unitPrice)),
               'disc_percent': TextEditingController(text: item.discPercent.toString()),
+              'product_warranty': TextEditingController(text: resolvedWarranty),
               'remark': TextEditingController(text: item.remark ?? ''),
             });
           }
@@ -357,6 +384,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
         'uom': TextEditingController(text: 'NOS'),
         'rate': TextEditingController(text: '0.00'),
         'disc_percent': TextEditingController(text: '0.0'),
+        'product_warranty': TextEditingController(),
         'remark': TextEditingController(),
       });
     });
@@ -373,6 +401,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
       (item['uom'] as TextEditingController).dispose();
       (item['rate'] as TextEditingController).dispose();
       (item['disc_percent'] as TextEditingController).dispose();
+      (item['product_warranty'] as TextEditingController?)?.dispose();
       (item['remark'] as TextEditingController?)?.dispose();
     });
   }
@@ -1130,21 +1159,43 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
     }
   }
 
+  String _deriveOrderWarrantySummary() {
+    final entries = <(String desc, String warranty)>[];
+    for (final item in _lineItems) {
+      final desc = (item['description'] as TextEditingController).text.trim();
+      final warranty =
+          (item['product_warranty'] as TextEditingController?)?.text.trim() ??
+              '';
+      if (warranty.isNotEmpty) {
+        entries.add((desc, warranty));
+      }
+    }
+    if (entries.isEmpty) return '';
+    final unique = entries.map((e) => e.$2).toSet();
+    if (unique.length == 1) return unique.first;
+    return entries
+        .map((e) => e.$1.isNotEmpty ? '${e.$1}: ${e.$2}' : e.$2)
+        .join('; ');
+  }
+
   Future<void> _saveConfirmedChanges() async {
     if (!_formKey.currentState!.validate()) return;
 
     final lineItemsValid = _lineItems.every((item) {
       final desc = (item['description'] as TextEditingController).text.trim();
+      final warranty =
+          (item['product_warranty'] as TextEditingController?)?.text.trim() ??
+              '';
       final qty =
           num.tryParse((item['qty'] as TextEditingController).text.replaceAll(',', '').trim())?.toInt() ?? 0;
       final rate =
           double.tryParse((item['rate'] as TextEditingController).text.replaceAll(',', '').trim()) ?? -1;
-      return desc.isNotEmpty && qty > 0 && rate >= 0;
+      return desc.isNotEmpty && warranty.isNotEmpty && qty > 0 && rate >= 0;
     });
 
     if (!lineItemsValid) {
       _showError(
-          'All line items must have description, quantity > 0, and rate >= 0.');
+          'All line items must have description, product warranty, quantity > 0, and rate >= 0.');
       return;
     }
 
@@ -1189,16 +1240,19 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
 
     final lineItemsValid = _lineItems.every((item) {
       final desc = (item['description'] as TextEditingController).text.trim();
+      final warranty =
+          (item['product_warranty'] as TextEditingController?)?.text.trim() ??
+              '';
       final qty =
           num.tryParse((item['qty'] as TextEditingController).text.replaceAll(',', '').trim())?.toInt() ?? 0;
       final rate =
           double.tryParse((item['rate'] as TextEditingController).text.replaceAll(',', '').trim()) ?? -1;
-      return desc.isNotEmpty && qty > 0 && rate >= 0;
+      return desc.isNotEmpty && warranty.isNotEmpty && qty > 0 && rate >= 0;
     });
 
     if (!lineItemsValid) {
       _showError(
-          'All line items must have description, quantity > 0, and rate >= 0.');
+          'All line items must have description, product warranty, quantity > 0, and rate >= 0.');
       return;
     }
 
@@ -1442,6 +1496,9 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
       final disc = double.tryParse(
               (item['disc_percent'] as TextEditingController).text.replaceAll(',', '').trim()) ??
           0;
+      final warranty =
+          (item['product_warranty'] as TextEditingController?)?.text.trim() ??
+              '';
       return {
         'description':
             (item['description'] as TextEditingController).text.trim(),
@@ -1453,6 +1510,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
         'rate': rate,
         'disc_percent': disc,
         'amount': (qty * rate) * (1 - disc / 100),
+        if (warranty.isNotEmpty) 'product_warranty': warranty,
         'remark': (item['remark'] as TextEditingController?)?.text.trim().isNotEmpty == true
             ? (item['remark'] as TextEditingController).text.trim()
             : null,
@@ -1535,6 +1593,7 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
       'party_contact_person': _partyContactPersonController.text.trim().isEmpty
           ? null
           : _partyContactPersonController.text.trim(),
+      'product_warranty': _deriveOrderWarrantySummary(),
       'line_items': lineItemsJson,
       'subtotal': subtotal,
       'cgst_rate': _cgstRate,
@@ -1562,6 +1621,16 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
         if (errStr.contains('supplementary_terms')) fallbackData.remove('supplementary_terms');
         if (errStr.contains('supplementary_subtotal')) fallbackData.remove('supplementary_subtotal');
         if (errStr.contains('payment_terms_stages')) fallbackData.remove('payment_terms_stages');
+        if (errStr.contains('product_warranty')) {
+          fallbackData.remove('product_warranty');
+          final warranty = _deriveOrderWarrantySummary();
+          if (warranty.isNotEmpty) {
+            final existingRem = fallbackData['remarks'] as String?;
+            fallbackData['remarks'] = existingRem != null && existingRem.isNotEmpty
+                ? '$existingRem\n[Product Warranty: $warranty]'
+                : '[Product Warranty: $warranty]';
+          }
+        }
         await supabase
             .from('sales_orders')
             .update(fallbackData)
@@ -1583,6 +1652,16 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
         if (errStr.contains('supplementary_terms')) fallbackData.remove('supplementary_terms');
         if (errStr.contains('supplementary_subtotal')) fallbackData.remove('supplementary_subtotal');
         if (errStr.contains('payment_terms_stages')) fallbackData.remove('payment_terms_stages');
+        if (errStr.contains('product_warranty')) {
+          fallbackData.remove('product_warranty');
+          final warranty = _deriveOrderWarrantySummary();
+          if (warranty.isNotEmpty) {
+            final existingRem = fallbackData['remarks'] as String?;
+            fallbackData['remarks'] = existingRem != null && existingRem.isNotEmpty
+                ? '$existingRem\n[Product Warranty: $warranty]'
+                : '[Product Warranty: $warranty]';
+          }
+        }
         final response = await supabase
             .from('sales_orders')
             .insert(fallbackData)
@@ -1728,6 +1807,29 @@ class _SalesOrderFormScreenState extends ConsumerState<SalesOrderFormScreen> {
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.textSecondary),
+                      ),
+                    if (_existingSalesOrder?.effectiveWarrantySummary != null &&
+                        _existingSalesOrder!.effectiveWarrantySummary!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.verified_user_outlined,
+                                size: 14, color: AppColors.primary),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                'Product Warranty: ${_existingSalesOrder!.effectiveWarrantySummary!}',
+                                style: const TextStyle(
+                                  fontFamily: 'Inter',
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -2265,6 +2367,8 @@ class _SalesOrderLineItemRow extends StatelessWidget {
               final uomController = item['uom'] as TextEditingController;
               final rateController = item['rate'] as TextEditingController;
               final gstController = item['gst_percent'] as TextEditingController?;
+              final warrantyController =
+                  item['product_warranty'] as TextEditingController?;
               
               if (hsnController.text.isEmpty) hsnController.text = selection.hsnSac ?? '';
               if (uomController.text.isEmpty) uomController.text = selection.uom ?? '';
@@ -2275,6 +2379,11 @@ class _SalesOrderLineItemRow extends StatelessWidget {
               }
               if (rateController.text.isEmpty || rateController.text == '0.00' || rateController.text == '0') {
                 rateController.text = InventoryAutocomplete.formatIndianPrice(selection.price);
+              }
+              if (warrantyController != null) {
+                warrantyController.text =
+                    SalesOrderLineItem.formatWarrantyFromMonths(
+                        selection.warrantyMonths);
               }
               onChanged();
             },
@@ -2378,6 +2487,56 @@ class _SalesOrderLineItemRow extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: item['product_warranty'] as TextEditingController?,
+            enabled: enabled,
+            onChanged: (_) => onChanged(),
+            decoration: InputDecoration(
+              labelText: 'Product Warranty *',
+              hintText: 'Fetched from inventory (editable for this SO)',
+              helperText: enabled
+                  ? 'Fetched from Inventory; editing here will not affect Inventory'
+                  : null,
+              prefixIcon: const Icon(Icons.verified_user_outlined, size: 18),
+              isDense: true,
+              suffixIcon: enabled
+                  ? PopupMenuButton<String>(
+                      tooltip: 'Select preset warranty',
+                      icon: const Icon(Icons.arrow_drop_down),
+                      onSelected: (val) {
+                        final ctrl =
+                            item['product_warranty'] as TextEditingController?;
+                        if (ctrl != null) {
+                          ctrl.text = val;
+                          onChanged();
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        '6 Months',
+                        '1 Year',
+                        '2 Years',
+                        '3 Years',
+                        '5 Years',
+                        'No Warranty',
+                      ]
+                          .map(
+                            (p) => PopupMenuItem<String>(
+                              value: p,
+                              child: Text(p),
+                            ),
+                          )
+                          .toList(),
+                    )
+                  : null,
+            ),
+            validator: (v) {
+              if (v == null || v.trim().isEmpty) {
+                return 'Product Warranty is required';
+              }
+              return null;
+            },
           ),
           const SizedBox(height: 8),
           TextFormField(

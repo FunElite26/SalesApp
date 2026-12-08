@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../router/app_router.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../models/user_role.dart';
+import '../auth/role_access.dart';
 import '../models/quotation.dart';
 import '../utils/financial_year_helper.dart';
 import '../../features/pipelines/providers/pipelines_provider.dart';
@@ -125,13 +126,17 @@ class PipelineCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentProfileProvider);
-    final isApproverRole = profile?.primaryRole == UserRole.admin ||
-        profile?.primaryRole == UserRole.manager ||
-        profile?.primaryRole == UserRole.salesHead ||
-        profile?.roles.contains(UserRole.admin) == true ||
-        profile?.roles.contains(UserRole.salesHead) == true;
+    final isApproverRole = RoleAccess.canApproveQuotationRecord(
+      profile,
+      pipeline.quotation,
+      pipelineCreatedBy: pipeline.createdBy,
+    );
 
-    final isSalesExecutive = profile?.primaryRole == UserRole.sales && !isApproverRole;
+    final isSalesExecutive = !isApproverRole &&
+        (profile?.primaryRole == UserRole.sales ||
+            profile?.primaryRole == UserRole.salesHead ||
+            (profile?.roles.contains(UserRole.sales) ?? false) ||
+            (profile?.roles.contains(UserRole.salesHead) ?? false));
 
     final roles = profile?.roles ?? [];
     final isSalesOrAdmin = profile?.primaryRole == UserRole.admin ||

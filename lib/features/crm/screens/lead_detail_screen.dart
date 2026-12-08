@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/models/user_role.dart';
+import '../../../core/auth/role_access.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pdf_preview_screen.dart';
 import '../data/models/lead_model.dart';
@@ -98,6 +99,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
     final profile = ref.watch(currentProfileProvider);
     final isSalesOrAdmin = profile?.primaryRole.isSalesOrAdmin ?? false;
     final isAdmin = profile?.primaryRole == UserRole.admin || profile?.primaryRole == UserRole.manager || profile?.primaryRole == UserRole.salesHead || profile?.roles.contains(UserRole.admin) == true || profile?.roles.contains(UserRole.salesHead) == true || profile?.roles.contains(UserRole.manager) == true;
+    final isStrictAdmin = profile?.primaryRole == UserRole.admin || profile?.roles.contains(UserRole.admin) == true;
     final isSalesRole = profile?.primaryRole == UserRole.sales ||
         profile?.roles.contains(UserRole.sales) == true ||
         (!isAdmin && (lead?.assignedTo == profile?.id || lead?.createdBy == profile?.id));
@@ -225,7 +227,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
               tooltip: 'Edit Lead',
               onPressed: () => _showEditLeadModal(context, ref, lead),
             ),
-          if (isAdmin)
+          if (isStrictAdmin)
             Container(
               margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               decoration: BoxDecoration(
@@ -4053,7 +4055,8 @@ class _LeadQuotationsSectionState
                         spacing: 8,
                         runSpacing: 8,
                         children: [
-                          if (canApprove && quot.status == QuotationStatus.pendingApproval) ...[
+                          if (RoleAccess.canApproveQuotationRecord(profile, quot, pipelineCreatedBy: widget.lead.assignedTo) &&
+                              quot.status == QuotationStatus.pendingApproval) ...[
                             ElevatedButton.icon(
                               onPressed: () => _approveQuotation(quot),
                               icon: const Icon(Icons.check_circle_outline, size: 14, color: Colors.white),

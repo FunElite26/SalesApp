@@ -1,5 +1,6 @@
 // lib/core/models/sales_order.dart
 
+import 'inventory_item.dart';
 import 'supplementary_item.dart';
 
 class SalesOrderLineItem {
@@ -13,6 +14,7 @@ class SalesOrderLineItem {
   final double discPercent;
   final double amount;
   final String? remark;
+  final String? productWarranty;
 
   const SalesOrderLineItem({
     required this.description,
@@ -25,9 +27,42 @@ class SalesOrderLineItem {
     required this.discPercent,
     required this.amount,
     this.remark,
+    this.productWarranty,
   });
 
+  /// Formats an inventory `warrantyMonths` integer as a human-readable string.
+  static String formatWarrantyFromMonths(int months) {
+    if (months <= 0) return 'No Warranty';
+    if (months >= 12 && months % 12 == 0) {
+      final years = months ~/ 12;
+      return '$years Year${years == 1 ? '' : 's'}';
+    }
+    return '$months Month${months == 1 ? '' : 's'}';
+  }
+
+  /// Resolves a line item's warranty from matching inventory metadata, or returns
+  /// null if no matching inventory item exists.
+  static String? resolveWarrantyFromInventory(
+    String description,
+    List<InventoryItem> inventoryItems,
+  ) {
+    final normalized =
+        description.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final inv in inventoryItems) {
+      final invName =
+          inv.itemName.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+      if (invName == normalized) {
+        return formatWarrantyFromMonths(inv.warrantyMonths);
+      }
+    }
+    return null;
+  }
+
   factory SalesOrderLineItem.fromJson(Map<String, dynamic> json) {
+    final rawWarranty =
+        (json['product_warranty'] as String? ?? json['warranty'] as String?)
+            ?.trim();
     return SalesOrderLineItem(
       description: json['description'] as String? ?? '',
       hsnSac: json['hsn_sac'] as String?,
@@ -39,6 +74,8 @@ class SalesOrderLineItem {
       discPercent: (json['disc_percent'] as num? ?? 0).toDouble(),
       amount: (json['amount'] as num? ?? 0).toDouble(),
       remark: json['remark'] as String? ?? json['remarks'] as String?,
+      productWarranty:
+          (rawWarranty != null && rawWarranty.isNotEmpty) ? rawWarranty : null,
     );
   }
 
@@ -53,6 +90,8 @@ class SalesOrderLineItem {
     'disc_percent': discPercent,
     'amount': amount,
     'remark': remark,
+    if (productWarranty != null && productWarranty!.trim().isNotEmpty)
+      'product_warranty': productWarranty!.trim(),
   };
 
   SalesOrderLineItem copyWith({
@@ -65,6 +104,7 @@ class SalesOrderLineItem {
     double? rate,
     double? discPercent,
     String? remark,
+    String? productWarranty,
   }) {
     final newQty = qty ?? this.qty;
     final newRate = rate ?? this.rate;
@@ -81,6 +121,7 @@ class SalesOrderLineItem {
       discPercent: newDisc,
       amount: totalAmount,
       remark: remark ?? this.remark,
+      productWarranty: productWarranty ?? this.productWarranty,
     );
   }
 }
@@ -126,6 +167,7 @@ class SalesOrder {
   final String? billType;
   final String? salesman;
   final String? partyContactPerson;
+  final String? productWarranty;
   final List<SalesOrderLineItem> lineItems;
   final List<SupplementaryItem>? supplementaryTerms;
   final double supplementarySubtotal;
@@ -165,6 +207,7 @@ class SalesOrder {
     this.billType,
     this.salesman,
     this.partyContactPerson,
+    this.productWarranty,
     required this.lineItems,
     this.supplementaryTerms,
     this.supplementarySubtotal = 0.0,
@@ -185,7 +228,24 @@ class SalesOrder {
     required this.updatedAt,
   });
 
+  static final RegExp _warrantyTagRegex =
+      RegExp(r'\s*\[Product Warranty:\s*([^\]]+)\]');
+
   factory SalesOrder.fromJson(Map<String, dynamic> json) {
+    final rawRemarks = json['remarks'] as String?;
+    String? warranty = (json['product_warranty'] as String?)?.trim();
+    String? cleanRemarks = rawRemarks;
+    if (rawRemarks != null && rawRemarks.isNotEmpty) {
+      final match = _warrantyTagRegex.firstMatch(rawRemarks);
+      if (match != null) {
+        if (warranty == null || warranty.isEmpty) {
+          warranty = match.group(1)?.trim();
+        }
+        final stripped = rawRemarks.replaceAll(_warrantyTagRegex, '').trim();
+        cleanRemarks = stripped.isEmpty ? null : stripped;
+      }
+    }
+
     return SalesOrder(
       id: json['id'] as String? ?? '',
       pipelineId: json['pipeline_id'] as String? ?? '',
@@ -210,6 +270,7 @@ class SalesOrder {
       billType: json['bill_type'] as String?,
       salesman: json['salesman'] as String?,
       partyContactPerson: json['party_contact_person'] as String?,
+      productWarranty: (warranty != null && warranty.isNotEmpty) ? warranty : null,
       lineItems: (json['line_items'] as List<dynamic>? ?? [])
           .map((item) => SalesOrderLineItem.fromJson(item as Map<String, dynamic>))
           .toList(),
@@ -227,7 +288,7 @@ class SalesOrder {
       sgstAmount: (json['sgst_amount'] as num? ?? 0).toDouble(),
       igstAmount: (json['igst_amount'] as num? ?? 0).toDouble(),
       grandTotal: (json['grand_total'] as num? ?? 0).toDouble(),
-      remarks: json['remarks'] as String?,
+      remarks: cleanRemarks,
       pdfUrl: json['pdf_url'] as String?,
       confirmedBy: json['confirmed_by'] as String?,
       confirmedAt: json['confirmed_at'] != null
@@ -260,6 +321,8 @@ class SalesOrder {
     'bill_type': billType,
     'salesman': salesman,
     'party_contact_person': partyContactPerson,
+    if (productWarranty != null && productWarranty!.trim().isNotEmpty)
+      'product_warranty': productWarranty!.trim(),
     'line_items': lineItems.map((item) => item.toJson()).toList(),
     if (supplementaryTerms != null)
       'supplementary_terms': supplementaryTerms!.map((item) => item.toJson()).toList(),
@@ -278,6 +341,23 @@ class SalesOrder {
 
   bool get isConfirmed => status == SalesOrderStatus.confirmed;
   bool get hasPdf => pdfUrl != null && pdfUrl!.isNotEmpty;
+
+  /// Returns an order-level warranty summary derived from line items when present,
+  /// falling back to the top-level [productWarranty].
+  String? get effectiveWarrantySummary {
+    final withWarranty = lineItems
+        .where((e) => (e.productWarranty?.trim() ?? '').isNotEmpty)
+        .toList();
+    if (withWarranty.isEmpty) {
+      final top = productWarranty?.trim();
+      return (top != null && top.isNotEmpty) ? top : null;
+    }
+    final unique = withWarranty.map((e) => e.productWarranty!.trim()).toSet();
+    if (unique.length == 1) return unique.first;
+    return withWarranty
+        .map((e) => '${e.description}: ${e.productWarranty!.trim()}')
+        .join('; ');
+  }
 
   SalesOrder copyWith({
     String? id,
@@ -299,6 +379,7 @@ class SalesOrder {
     String? billType,
     String? salesman,
     String? partyContactPerson,
+    String? productWarranty,
     List<SalesOrderLineItem>? lineItems,
     List<SupplementaryItem>? supplementaryTerms,
     double? supplementarySubtotal,
@@ -338,6 +419,7 @@ class SalesOrder {
       billType: billType ?? this.billType,
       salesman: salesman ?? this.salesman,
       partyContactPerson: partyContactPerson ?? this.partyContactPerson,
+      productWarranty: productWarranty ?? this.productWarranty,
       lineItems: lineItems ?? this.lineItems,
       supplementaryTerms: supplementaryTerms ?? this.supplementaryTerms,
       supplementarySubtotal: supplementarySubtotal ?? this.supplementarySubtotal,

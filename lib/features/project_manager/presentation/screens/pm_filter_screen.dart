@@ -14,6 +14,7 @@ import '../../data/services/pm_excel_service.dart';
 import '../widgets/pm_button.dart';
 import '../widgets/pm_card.dart';
 import '../widgets/pm_badge.dart';
+import '../widgets/pm_payment_date_filter_bar.dart';
 
 class PmFilterScreen extends ConsumerStatefulWidget {
   const PmFilterScreen({super.key});
@@ -27,6 +28,7 @@ class _PmFilterScreenState extends ConsumerState<PmFilterScreen> {
   final _minBalanceCtrl = TextEditingController();
   final _maxBalanceCtrl = TextEditingController();
   bool _onlyPending = false;
+  PmPaymentDateFilter _dateFilter = const PmPaymentDateFilter();
   final _searchCtrl = TextEditingController();
   final _currency = NumberFormat('#,##,##0', 'en_IN');
 
@@ -98,6 +100,13 @@ class _PmFilterScreenState extends ConsumerState<PmFilterScreen> {
               final maxB = double.tryParse(_maxBalanceCtrl.text);
               if (maxB != null && bal > maxB) {
                 return false;
+              }
+              if (_dateFilter.isActive) {
+                final DateTime? recordDate =
+                    r.createdAt as DateTime?;
+                if (recordDate == null || !_dateFilter.matches(recordDate)) {
+                  return false;
+                }
               }
               if (_searchCtrl.text.isNotEmpty) {
                 final q = _searchCtrl.text.toLowerCase().trim();
@@ -195,6 +204,7 @@ class _PmFilterScreenState extends ConsumerState<PmFilterScreen> {
                                   _minBalanceCtrl.clear();
                                   _maxBalanceCtrl.clear();
                                   _onlyPending = false;
+                                  _dateFilter = const PmPaymentDateFilter();
                                   _searchCtrl.clear();
                                 });
                               },
@@ -274,6 +284,11 @@ class _PmFilterScreenState extends ConsumerState<PmFilterScreen> {
                           onChanged: (val) => setState(() => _onlyPending = val ?? false),
                           controlAffinity: ListTileControlAffinity.leading,
                           contentPadding: EdgeInsets.zero,
+                        ),
+                        const SizedBox(height: 6),
+                        PmPaymentDateFilterBar(
+                          filter: _dateFilter,
+                          onChanged: (f) => setState(() => _dateFilter = f),
                         ),
                       ],
                     ),
