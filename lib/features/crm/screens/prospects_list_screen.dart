@@ -39,7 +39,7 @@ class _ProspectsListScreenState extends ConsumerState<ProspectsListScreen> {
     final profile = ref.watch(currentProfileProvider);
 
     final isSalesOrAdminOrManager = profile?.roles.any((r) =>
-        r == UserRole.admin ||
+        r.isAdminEquivalent ||
         r == UserRole.manager ||
         r == UserRole.sales ||
         r == UserRole.salesHead ||
@@ -219,7 +219,7 @@ class _ProspectsListScreenState extends ConsumerState<ProspectsListScreen> {
                   final isAssignedToMe = prospect.assignedTo != null && prospect.assignedTo == profile?.id;
                   final isCreatedByMe = prospect.createdBy == profile?.id;
                   final isTransferredAway = isCreatedByMe && prospect.assignedTo != null && prospect.assignedTo != profile?.id;
-                  final isAdmin = profile?.primaryRole == UserRole.admin || profile?.primaryRole == UserRole.manager || profile?.primaryRole == UserRole.salesHead || profile?.roles.contains(UserRole.admin) == true;
+                  final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) || profile?.primaryRole == UserRole.manager || profile?.primaryRole == UserRole.salesHead || profile?.roles.any((r) => r.isAdminEquivalent) == true;
                   final isReassignReq = prospect.reassignmentRequested;
 
                   return Card(

@@ -43,10 +43,10 @@ final dealQuotationsProvider = FutureProvider.autoDispose<List<DealQuotationItem
   final repo = ref.watch(dealQuotationsRepositoryProvider);
   final profile = ref.watch(currentProfileProvider);
 
-  final isElevated = (profile?.roles.contains(UserRole.admin) ?? false) ||
+  final isElevated = ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.manager) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
-      profile?.primaryRole == UserRole.admin ||
+      (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead;
 
@@ -324,10 +324,10 @@ final quotationsHistoryProvider =
   final repo = ref.watch(quotationRepositoryProvider);
   final profile = ref.watch(currentProfileProvider);
 
-  final isElevated = (profile?.roles.contains(UserRole.admin) ?? false) ||
+  final isElevated = ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.manager) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
-      profile?.primaryRole == UserRole.admin ||
+      (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead;
 

@@ -584,7 +584,7 @@ class _TechniciansTabScreenState extends ConsumerState<TechniciansTabScreen> {
   Widget build(BuildContext context) {
     final techniciansAsync = ref.watch(availableTechniciansProvider);
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = (profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false));
+    final isAdmin = ((profile?.primaryRole.isAdminEquivalent == true) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false));
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),

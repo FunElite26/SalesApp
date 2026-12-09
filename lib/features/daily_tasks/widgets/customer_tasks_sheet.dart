@@ -28,8 +28,8 @@ class CustomerTasksSheet extends ConsumerWidget {
     final tasksAsync = ref.watch(customerTasksProvider(customer.id));
     final profile = ref.watch(currentProfileProvider);
     final bool isManagerOnly = profile?.roles.contains(UserRole.manager) == true &&
-        profile?.roles.contains(UserRole.admin) != true;
-    final bool isAdmin = profile?.roles.contains(UserRole.admin) == true;
+        profile?.roles.any((r) => r.isAdminEquivalent) != true;
+    final bool isAdmin = profile?.roles.any((r) => r.isAdminEquivalent) == true;
 
     final customerTitle = customer.customerName.trim().isNotEmpty
         ? customer.customerName

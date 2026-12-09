@@ -7,6 +7,8 @@ import '../../../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/models/user_role.dart';
+import '../../app_updates/models/app_update_models.dart';
+import '../../app_updates/services/app_update_service.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
@@ -60,8 +62,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
+    final updateState = ref.watch(appUpdateProvider);
 
-    if (!_navigationStarted) {
+    // Wait for initial update check before navigating into app/dashboard
+    // (3500ms timeout in initState still guarantees splash never hangs offline)
+    if (!_navigationStarted &&
+        updateState.status != UpdateGateStatus.loading &&
+        !updateState.isMandatoryBlocking) {
       authState.when(
         data: (profile) {
           if (profile != null) {

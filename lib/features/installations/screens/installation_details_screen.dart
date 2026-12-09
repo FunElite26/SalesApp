@@ -108,10 +108,10 @@ class _InstallationDetailsScreenState
   void _confirmDeleteInstallation(Installation installation) {
     final profile = ref.read(currentProfileProvider);
     final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) &&
-        !(profile?.roles.contains(UserRole.admin) ?? false);
+        !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isAdminOnly = !isManagerOnly &&
-        (profile?.primaryRole == UserRole.admin ||
-            (profile?.roles.contains(UserRole.admin) ?? false));
+        ((profile?.primaryRole.isAdminEquivalent == true) ||
+            ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false));
     if (!isAdminOnly) return;
 
     showDialog(
@@ -461,14 +461,14 @@ class _InstallationDetailsScreenState
 
     final profile = ref.watch(currentProfileProvider);
     final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) &&
-        !(profile?.roles.contains(UserRole.admin) ?? false);
+        !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isAdminOrCoordinator = !isManagerOnly &&
-        (profile?.primaryRole == UserRole.admin ||
+        ((profile?.primaryRole.isAdminEquivalent == true) ||
             profile?.primaryRole == UserRole.serviceHead ||
-            (profile?.roles.contains(UserRole.admin) == true));
+            (profile?.roles.any((r) => r.isAdminEquivalent) == true));
     final isAdminOnly = !isManagerOnly &&
-        (profile?.primaryRole == UserRole.admin ||
-            (profile?.roles.contains(UserRole.admin) == true));
+        ((profile?.primaryRole.isAdminEquivalent == true) ||
+            (profile?.roles.any((r) => r.isAdminEquivalent) == true));
     final isClosed =
         installation.status == 'closed' || installation.status == 'resolved';
 

@@ -1642,7 +1642,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
         roles.contains(UserRole.manager) ||
         roles.contains(UserRole.salesHead) ||
         roles.contains(UserRole.serviceHead) ||
-        currentProfile?.primaryRole == UserRole.admin ||
+        (currentProfile?.primaryRole.isAdminEquivalent == true) ||
         currentProfile?.primaryRole == UserRole.manager ||
         currentProfile?.primaryRole == UserRole.salesHead ||
         currentProfile?.primaryRole == UserRole.serviceHead;

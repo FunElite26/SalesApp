@@ -263,7 +263,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             return _getRoleHome(profile.primaryRole);
           }
           final bool isSuperAdmin = profile.roles.contains(UserRole.superAdmin);
-          final bool isAdmin = isSuperAdmin || profile.roles.contains(UserRole.admin);
+          final bool isAdmin = isSuperAdmin || profile.roles.any((r) => r.isAdminEquivalent);
           final bool isManager = profile.roles.contains(UserRole.manager);
           final bool isSalesHead = profile.roles.contains(UserRole.salesHead);
           final bool isServiceHead =

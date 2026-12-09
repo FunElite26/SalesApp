@@ -779,7 +779,7 @@ class _UserActivityReportScreenState extends ConsumerState<UserActivityReportScr
     String fileName;
 
     final isSalesHead = profile.primaryRole == UserRole.salesHead || profile.roles.contains(UserRole.salesHead);
-    final isAdmin = profile.primaryRole == UserRole.admin || profile.roles.contains(UserRole.admin);
+    final isAdmin = profile.primaryRole.isAdminEquivalent || profile.roles.any((r) => r.isAdminEquivalent);
 
     if (isAll) {
       final usersAsync = ref.read(allUsersProvider);
@@ -1071,7 +1071,7 @@ class _UserActivityReportScreenState extends ConsumerState<UserActivityReportScr
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isSalesHead = profile?.primaryRole == UserRole.salesHead || (profile?.roles.contains(UserRole.salesHead) ?? false);
     final canSelectUser = isAdmin || isSalesHead;
     final filter = ref.watch(reportFilterProvider);

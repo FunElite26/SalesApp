@@ -175,7 +175,7 @@ class _DailyTasksScreenState extends ConsumerState<DailyTasksScreen> {
     final profile = ref.watch(currentProfileProvider);
     final isWide = MediaQuery.of(context).size.width >= 800;
 
-    final bool isAdmin = profile?.roles.contains(UserRole.admin) == true ||
+    final bool isAdmin = profile?.roles.any((r) => r.isAdminEquivalent) == true ||
         profile?.roles.contains(UserRole.manager) == true;
     final bool isSalesHead = profile?.roles.contains(UserRole.salesHead) == true;
     final bool canFilterByUser = isAdmin || isSalesHead;
@@ -823,8 +823,8 @@ class _DailyTasksScreenState extends ConsumerState<DailyTasksScreen> {
     bool isWide,
   ) {
     final bool isManagerOnly = profile?.roles.contains(UserRole.manager) == true &&
-        profile?.roles.contains(UserRole.admin) != true;
-    final bool isAdmin = profile?.roles.contains(UserRole.admin) == true;
+        profile?.roles.any((r) => r.isAdminEquivalent) != true;
+    final bool isAdmin = profile?.roles.any((r) => r.isAdminEquivalent) == true;
     final bool isCreator = profile?.id == task.userId;
     final bool canEditOrDelete = !isManagerOnly && (isAdmin || isCreator);
 

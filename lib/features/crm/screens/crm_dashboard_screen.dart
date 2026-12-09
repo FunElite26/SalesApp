@@ -80,7 +80,7 @@ class _CrmDashboardScreenState extends ConsumerState<CrmDashboardScreen> with Si
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
     final isCrmStaff = profile?.primaryRole == UserRole.crmStaff;
-    final isAdmin = profile?.primaryRole == UserRole.admin || profile?.roles.contains(UserRole.admin) == true;
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) || profile?.roles.any((r) => r.isAdminEquivalent) == true;
     final isAdminOrManager = isAdmin ||
         profile?.primaryRole == UserRole.manager ||
         profile?.roles.contains(UserRole.manager) == true ||

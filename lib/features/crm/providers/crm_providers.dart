@@ -18,10 +18,10 @@ import '../../auth/providers/auth_provider.dart';
 final prospectsProvider = StateNotifierProvider<ProspectsNotifier, AsyncValue<List<Prospect>>>((ref) {
   final supabase = ref.watch(supabaseClientProvider);
   final profile = ref.watch(currentProfileProvider);
-  final isAdminOrSalesHead = profile?.primaryRole == UserRole.admin ||
+  final isAdminOrSalesHead = (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead ||
-      (profile?.roles.contains(UserRole.admin) ?? false) ||
+      ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false);
   return ProspectsNotifier(supabase, profile?.id, isAdminOrSalesHead, profile);
 });
@@ -590,11 +590,11 @@ final prospectByIdProvider = Provider.family<Prospect?, String>((ref, id) {
 final leadsProvider = StateNotifierProvider<LeadsNotifier, AsyncValue<List<Lead>>>((ref) {
   final supabase = ref.watch(supabaseClientProvider);
   final profile = ref.watch(currentProfileProvider);
-  final isAdminOrSalesHead = profile?.primaryRole == UserRole.admin ||
+  final isAdminOrSalesHead = (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead ||
       profile?.primaryRole == UserRole.serviceHead ||
-      (profile?.roles.contains(UserRole.admin) ?? false) ||
+      ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
       (profile?.roles.contains(UserRole.serviceHead) ?? false);
   return LeadsNotifier(supabase, profile?.id, isAdminOrSalesHead);
@@ -1861,11 +1861,11 @@ final leadsWithRejectedQuotationProvider =
 final crmWonCustomersProvider = StateNotifierProvider<CrmWonCustomersNotifier, AsyncValue<List<Lead>>>((ref) {
   final supabase = ref.watch(supabaseClientProvider);
   final profile = ref.watch(currentProfileProvider);
-  final isAdminOrSalesHead = profile?.primaryRole == UserRole.admin ||
+  final isAdminOrSalesHead = (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead ||
       profile?.primaryRole == UserRole.serviceHead ||
-      (profile?.roles.contains(UserRole.admin) ?? false) ||
+      ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
       (profile?.roles.contains(UserRole.serviceHead) ?? false);
   return CrmWonCustomersNotifier(supabase, profile?.id, isAdminOrSalesHead);

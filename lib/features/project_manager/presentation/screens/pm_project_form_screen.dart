@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/models/customer.dart';
+import '../../../../core/models/sales_order.dart';
+import '../../../../core/providers/supabase_provider.dart';
 import '../../../admin/providers/inventory_provider.dart';
 import '../theme/pm_tokens.dart';
 import '../../data/models/pm_company.dart';
@@ -53,6 +55,10 @@ class _PmProjectFormScreenState extends ConsumerState<PmProjectFormScreen> {
 
   bool _isLoading = false;
   bool _isInit = true;
+  bool _isLoadingSalesOrder = false;
+  String? _salesOrderNumber;
+  List<SalesOrderLineItem> _salesOrderLineItems = const [];
+  double? _salesOrderFinalAmount;
 
   final List<String> _orderTypes = [
     'Heat Pump',
@@ -161,6 +167,9 @@ class _PmProjectFormScreenState extends ConsumerState<PmProjectFormScreen> {
           _firmNameCtrl.text = projComp?.name ?? project.firmName;
 
           _customerSinceDate = project.createdAt;
+          if (project.customer?.id != null) {
+            _fetchCustomerSalesOrder(project.customer!.id);
+          }
         }
       }
       setState(() => _isLoading = false);
@@ -663,6 +672,7 @@ class _PmProjectFormScreenState extends ConsumerState<PmProjectFormScreen> {
                                     _firmNameCtrl.text = ref.read(pmActiveCompanyProvider).name;
                                   }
                                 });
+                                _fetchCustomerSalesOrder(cust.id);
                               },
                             ),
                           ),
@@ -808,8 +818,10 @@ class _PmProjectFormScreenState extends ConsumerState<PmProjectFormScreen> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
-                                _buildTextField('GL (Glass Lining)', _glCtrl, keyboardType: TextInputType.number),
+                                if (_selectedCustomer != null) ...[
+                                  const SizedBox(height: 16),
+                                  _buildSalesOrderSpecsPreview(),
+                                ],
                               ],
                             ),
                           ),
@@ -1031,6 +1043,231 @@ class _PmProjectFormScreenState extends ConsumerState<PmProjectFormScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _fetchCustomerSalesOrder(String customerId) async {
+    setState(() {
+      _isLoadingSalesOrder = true;
+      _salesOrderNumber = null;
+      _salesOrderLineItems = const [];
+      _salesOrderFinalAmount = null;
+    });
+
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      final res = await supabase
+          .from('sales_orders')
+          .select(
+            'sales_order_number, line_items, grand_total, sales_pipelines!inner(customer_id)',
+          )
+          .eq('sales_pipelines.customer_id', customerId)
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+
+      if (!mounted) return;
+      if (res == null) {
+        setState(() => _isLoadingSalesOrder = false);
+        return;
+      }
+
+      final rawItems = res['line_items'];
+      final parsedItems = (rawItems is List)
+          ? rawItems
+              .whereType<Map>()
+              .map((e) => SalesOrderLineItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : <SalesOrderLineItem>[];
+
+      final grandTotal = (res['grand_total'] as num?)?.toDouble();
+
+      // Auto-fill Heat Pump & Tank specs from Sales Order line items
+      SalesOrderLineItem? hpItem;
+      SalesOrderLineItem? tankItem;
+      for (final item in parsedItems) {
+        final desc = item.description.toLowerCase();
+        if (hpItem == null && desc.contains('heat pump')) {
+          hpItem = item;
+        } else if (tankItem == null && desc.contains('tank')) {
+          tankItem = item;
+        }
+      }
+
+      setState(() {
+        _salesOrderNumber = res['sales_order_number']?.toString();
+        _salesOrderLineItems = parsedItems;
+        _salesOrderFinalAmount = grandTotal;
+        _isLoadingSalesOrder = false;
+
+        if (hpItem != null && (widget.editId == null || _hpTypeCtrl.text.trim().isEmpty)) {
+          _hpTypeCtrl.text = hpItem.description;
+          _hpQtyCtrl.text = hpItem.qty == hpItem.qty.roundToDouble()
+              ? hpItem.qty.toInt().toString()
+              : hpItem.qty.toString();
+        }
+        if (tankItem != null && (widget.editId == null || _tankTypeCtrl.text.trim().isEmpty)) {
+          _tankTypeCtrl.text = tankItem.description;
+          _tankQtyCtrl.text = tankItem.qty == tankItem.qty.roundToDouble()
+              ? tankItem.qty.toInt().toString()
+              : tankItem.qty.toString();
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoadingSalesOrder = false);
+      }
+    }
+  }
+
+  Widget _buildSalesOrderSpecsPreview() {
+    final pm = context.pm;
+    if (_isLoadingSalesOrder) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: pm.muted.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(pm.radiusMd),
+          border: Border.all(color: pm.border),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Loading Sales Order items...',
+              style: TextStyle(fontSize: 12.5),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_salesOrderLineItems.isEmpty && _salesOrderFinalAmount == null) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: pm.muted.withValues(alpha: 0.35),
+          borderRadius: BorderRadius.circular(pm.radiusMd),
+          border: Border.all(color: pm.border),
+        ),
+        child: Text(
+          'No Sales Order found for ${_selectedCustomer?.companyName ?? 'selected customer'}.',
+          style: TextStyle(fontSize: 12, color: pm.mutedForeground),
+        ),
+      );
+    }
+
+    final inrFormat = NumberFormat('#,##,##0.00', 'en_IN');
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: pm.muted.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(pm.radiusMd),
+        border: Border.all(color: pm.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Sales Order Line Items',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: pm.foreground,
+                ),
+              ),
+              if (_salesOrderNumber != null && _salesOrderNumber!.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF005CE6).withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    _salesOrderNumber!,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF005CE6),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_salesOrderLineItems.isEmpty)
+            Text(
+              'No line items in Sales Order.',
+              style: TextStyle(fontSize: 12, color: pm.mutedForeground),
+            )
+          else
+            ..._salesOrderLineItems.map((item) {
+              final qtyText = item.qty == item.qty.roundToDouble()
+                  ? item.qty.toInt().toString()
+                  : item.qty.toString();
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.description,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: pm.foreground,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      'Qty: $qtyText ${item.uom}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: pm.foreground,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          if (_salesOrderFinalAmount != null) ...[
+            Divider(height: 16, color: pm.border),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Final Amount',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: pm.foreground,
+                  ),
+                ),
+                Text(
+                  '₹${inrFormat.format(_salesOrderFinalAmount)}',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF005CE6),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

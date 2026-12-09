@@ -67,6 +67,35 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
+                "getInstalledAppInfo" -> {
+                    try {
+                        val info: PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            packageManager.getPackageInfo(
+                                packageName,
+                                PackageManager.PackageInfoFlags.of(0)
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            packageManager.getPackageInfo(packageName, 0)
+                        }
+                        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            info.longVersionCode
+                        } else {
+                            @Suppress("DEPRECATION")
+                            info.versionCode.toLong()
+                        }
+                        result.success(
+                            mapOf(
+                                "versionCode" to versionCode,
+                                "versionName" to (info.versionName ?: ""),
+                                "lastUpdateTime" to info.lastUpdateTime
+                            )
+                        )
+                    } catch (e: Exception) {
+                        result.error("INFO_ERROR", e.message, null)
+                    }
+                }
+
                 "openInstallPermissionSettings" -> {
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -190,9 +190,9 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
                 final notifier = ref.watch(customersNotifierProvider.notifier);
                 final isArchived = notifier.filterBy == 'archived';
                 final profile = ref.watch(currentProfileProvider);
-                final isAdmin = profile?.primaryRole == UserRole.admin ||
+                final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
                     profile?.primaryRole == UserRole.manager ||
-                    (profile?.roles.contains(UserRole.admin) ?? false) ||
+                    ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
                     (profile?.roles.contains(UserRole.manager) ?? false);
 
                 return PopupMenuButton<String>(

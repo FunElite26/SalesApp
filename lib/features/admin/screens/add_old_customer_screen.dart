@@ -1202,9 +1202,9 @@ class _AddOldCustomerScreenState extends ConsumerState<AddOldCustomerScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
         profile?.primaryRole == UserRole.manager ||
-        (profile?.roles.contains(UserRole.admin) ?? false) ||
+        ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
         (profile?.roles.contains(UserRole.manager) ?? false);
 
     if (!isAdmin) {

@@ -162,7 +162,7 @@ class _PmProjectDetailScreenState extends ConsumerState<PmProjectDetailScreen> w
               builder: (context, screenConstraints) {
                 final profile = ref.watch(currentProfileProvider);
                 final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) &&
-                    !(profile?.roles.contains(UserRole.admin) ?? false);
+                    !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
                 final isMobile = screenConstraints.maxWidth < 650;
                 final isNarrow = screenConstraints.maxWidth < 750;
                 final isWide = screenConstraints.maxWidth > 850;

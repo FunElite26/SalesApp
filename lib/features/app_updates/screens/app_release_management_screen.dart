@@ -1,9 +1,10 @@
 // lib/features/app_updates/screens/app_release_management_screen.dart
 
-import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -72,9 +73,16 @@ class _AppReleaseManagementScreenState
   bool _isMandatory = true;
   bool _sendPush = true;
 
-  File? _selectedApk;
+  static const MethodChannel _updaterChannel =
+      MethodChannel('com.izyheat.salesapp/app_updater');
+
+  Uint8List? _apkBytesData;
+  String? _selectedApkName;
   int _apkBytes = 0;
   String _apkSha256 = '';
+  bool _autoDetectedFromApk = false;
+  bool? _apkPackageMatch;
+  bool? _apkSignaturesCompatible;
   bool _isUploading = false;
 
   @override
@@ -92,17 +100,70 @@ class _AppReleaseManagementScreenState
       type: FileType.custom,
       allowedExtensions: ['apk'],
     );
-    if (res.isEmpty || res.first.path == null) return;
+    if (res.isEmpty) return;
 
-    final file = File(res.first.path!);
-    final bytes = await file.length();
-    final digest = await sha256.bind(file.openRead()).first;
+    final picked = res.first;
+    final data = await picked.readAsBytes();
+    if (data.isEmpty) {
+      _showSnack('Could not read APK bytes. Please try again.', isError: true);
+      return;
+    }
+
+    final bytes = data.length;
+    final digest = sha256.convert(data).toString();
+
+    String detectedVersion = '';
+    int? detectedBuild;
+    bool? pkgMatch;
+    bool? sigCompat;
+    bool autoDetected = false;
+
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        picked.path != null) {
+      try {
+        final info = await _updaterChannel.invokeMapMethod<String, dynamic>(
+          'verifyApk',
+          {'filePath': picked.path},
+        );
+        if (info != null) {
+          detectedVersion = info['versionName']?.toString() ?? '';
+          detectedBuild = (info['versionCode'] as num?)?.toInt();
+          pkgMatch = info['packageMatch'] == true;
+          sigCompat = info['signaturesCompatible'] == true;
+          if (detectedVersion.isNotEmpty &&
+              detectedBuild != null &&
+              detectedBuild > 0) {
+            autoDetected = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Fallback on Web/Desktop: pre-fill version name from filename if present (e.g. _v1.6.9)
+    if (!autoDetected) {
+      final verMatch =
+          RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(picked.name);
+      if (verMatch != null && _versionCtrl.text.trim().isEmpty) {
+        _versionCtrl.text = verMatch.group(1) ?? '';
+      }
+    }
 
     if (!mounted) return;
     setState(() {
-      _selectedApk = file;
+      _apkBytesData = data;
+      _selectedApkName = picked.name;
       _apkBytes = bytes;
-      _apkSha256 = digest.toString();
+      _apkSha256 = digest;
+      _autoDetectedFromApk = autoDetected;
+      _apkPackageMatch = pkgMatch;
+      _apkSignaturesCompatible = sigCompat;
+      if (autoDetected) {
+        _versionCtrl.text = detectedVersion;
+        _buildCtrl.text = detectedBuild.toString();
+        _minBuildCtrl.text =
+            _isMandatory ? detectedBuild.toString() : '1';
+      }
     });
   }
 
@@ -117,7 +178,7 @@ class _AppReleaseManagementScreenState
       _showSnack('Enter a valid version name and build number.', isError: true);
       return;
     }
-    if (_selectedApk == null || _apkSha256.isEmpty) {
+    if (_apkBytesData == null || _apkSha256.isEmpty) {
       _showSnack('Select a signed release APK first.', isError: true);
       return;
     }
@@ -131,9 +192,9 @@ class _AppReleaseManagementScreenState
       // Store only the latest APK per channel (overwrite canonical latest.apk)
       final storagePath = 'android/$_channel/latest.apk';
 
-      await supabase.storage.from('app-releases').upload(
+      await supabase.storage.from('app-releases').uploadBinary(
             storagePath,
-            _selectedApk!,
+            _apkBytesData!,
             fileOptions: const FileOptions(
               upsert: true,
               contentType: 'application/vnd.android.package-archive',
@@ -362,110 +423,95 @@ class _AppReleaseManagementScreenState
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _channel,
-                        decoration: const InputDecoration(
-                          labelText: 'Channel',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'production', child: Text('Production')),
-                          DropdownMenuItem(
-                              value: 'testing', child: Text('Testing')),
-                        ],
-                        onChanged: (v) =>
-                            setState(() => _channel = v ?? 'production'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _versionCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Version Name',
-                          hintText: '2.1.0',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _buildCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Build Number',
-                          hintText: '21',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _minBuildCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Min Supported Build',
-                          hintText: '21',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _titleCtrl,
+                DropdownButtonFormField<String>(
+                  initialValue: _channel,
                   decoration: const InputDecoration(
-                    labelText: 'Release Title',
-                    hintText: 'Performance & Bug Fix Update',
+                    labelText: 'Channel',
                     border: OutlineInputBorder(),
                   ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'production', child: Text('Production')),
+                    DropdownMenuItem(value: 'testing', child: Text('Testing')),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _channel = v ?? 'production'),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _notesCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Release Notes',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Mandatory Update'),
-                  subtitle: const Text(
-                    'Blocks app usage until user installs this build',
-                  ),
-                  value: _isMandatory,
-                  onChanged: (v) => setState(() => _isMandatory = v),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Send FCM Push Notification'),
-                  value: _sendPush,
-                  onChanged: (v) => setState(() => _sendPush = v),
-                ),
-                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: _isUploading ? null : _pickApk,
                   icon: const Icon(Icons.android),
                   label: Text(
-                    _selectedApk == null
+                    _apkBytesData == null
                         ? 'Select Signed APK'
-                        : '${_selectedApk!.uri.pathSegments.last} (${(_apkBytes / (1024 * 1024)).toStringAsFixed(1)} MB)',
+                        : '${_selectedApkName ?? 'release.apk'} (${(_apkBytes / (1024 * 1024)).toStringAsFixed(1)} MB)',
                   ),
                 ),
+                if (_autoDetectedFromApk) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Auto-Detected: v${_versionCtrl.text} (Build ${_buildCtrl.text})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Min Supported Build: ${_minBuildCtrl.text} • ${_apkPackageMatch == true ? 'Package OK' : 'Package mismatch!'} • ${_apkSignaturesCompatible == true ? 'Signature OK' : 'Signature mismatch!'}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: (_apkPackageMatch == false ||
+                                    _apkSignaturesCompatible == false)
+                                ? AppColors.error
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (_apkBytesData != null) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _versionCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Version Name',
+                            hintText: '2.1.0',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _buildCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Build Number',
+                            hintText: '21',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 if (_apkSha256.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(
@@ -476,6 +522,47 @@ class _AppReleaseManagementScreenState
                     ),
                   ),
                 ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Update Title',
+                    hintText: 'Performance & Bug Fix Update',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notesCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Description / Release Notes',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mandatory Update (Force all users)'),
+                  subtitle: const Text(
+                    'Blocks every user on older/previous installs until they install this APK',
+                  ),
+                  value: _isMandatory,
+                  onChanged: (v) {
+                    setState(() {
+                      _isMandatory = v;
+                      if (_buildCtrl.text.trim().isNotEmpty) {
+                        _minBuildCtrl.text = v ? _buildCtrl.text.trim() : '1';
+                      }
+                    });
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Send FCM Push Notification'),
+                  value: _sendPush,
+                  onChanged: (v) => setState(() => _sendPush = v),
+                ),
                 const SizedBox(height: 16),
                 Row(
                   children: [

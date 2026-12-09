@@ -22,7 +22,7 @@ final allCustomersForReportProvider = FutureProvider<List<Customer>>((ref) async
 
   if (profile == null) return [];
 
-  final isAdmin = profile.primaryRole == UserRole.admin || profile.roles.contains(UserRole.admin);
+  final isAdmin = profile.primaryRole.isAdminEquivalent || profile.roles.any((r) => r.isAdminEquivalent);
   final isSalesHead = profile.primaryRole == UserRole.salesHead || profile.roles.contains(UserRole.salesHead);
   final isManager = profile.primaryRole == UserRole.manager || profile.roles.contains(UserRole.manager);
   final isSales = profile.primaryRole == UserRole.sales || profile.roles.contains(UserRole.sales);

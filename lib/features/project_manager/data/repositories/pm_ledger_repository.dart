@@ -253,4 +253,53 @@ class PmLedgerRepository {
       );
     }).toList();
   }
+
+  // ---------------------------------------------------------------------------
+  // 8. Vendor Payments Feed (across all purchases for a company)
+  // ---------------------------------------------------------------------------
+  Future<List<PmCustomerPaymentItem>> getVendorPayments({
+    required String companyId,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    var query = _supabase
+        .from('pm_purchase_ledger_entries')
+        .select(
+          '*, pm_purchases!pm_purchase_ledger_entries_purchase_id_fkey!inner(id, id_no, site_name, party_print_name, mobile_number, order_type, company_id)',
+        )
+        .eq('pm_purchases.company_id', companyId)
+        .gt('payment_paid', 0);
+
+    if (startDate != null) {
+      query = query.gte('date', startDate.toIso8601String().split('T').first);
+    }
+    if (endDate != null) {
+      query = query.lte('date', endDate.toIso8601String().split('T').first);
+    }
+
+    final res = await query
+        .order('date', ascending: false)
+        .order('sr_no', ascending: false);
+
+    return (res as List<dynamic>).map((raw) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      final purch = map['pm_purchases'] is Map
+          ? Map<String, dynamic>.from(map['pm_purchases'] as Map)
+          : <String, dynamic>{};
+      final partyName =
+          (purch['party_print_name']?.toString().trim().isNotEmpty == true)
+              ? purch['party_print_name'].toString().trim()
+              : purch['site_name']?.toString().trim();
+
+      return PmCustomerPaymentItem(
+        entry: PmLedgerEntry.fromJson(map),
+        projectId: purch['id']?.toString() ?? map['purchase_id']?.toString() ?? '',
+        idNo: (purch['id_no'] as num?)?.toInt() ?? 0,
+        siteName: purch['site_name']?.toString() ?? '',
+        partyName: partyName,
+        mobileNumber: purch['mobile_number']?.toString(),
+        orderType: purch['order_type']?.toString() ?? 'Vendor Supply',
+      );
+    }).toList();
+  }
 }

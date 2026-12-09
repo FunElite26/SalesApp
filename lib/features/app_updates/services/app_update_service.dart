@@ -30,6 +30,7 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
 
   static const String _cachePolicyKey = 'cached_app_version_policy_v1';
   static const String _cacheTimestampKey = 'cached_app_version_policy_at_v1';
+  static const String _completedReleaseIdKey = 'completed_app_release_id_v1';
   static const Duration _offlineGracePeriod = Duration(hours: 24);
 
   bool _isChecking = false;
@@ -117,12 +118,12 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
           .timeout(const Duration(seconds: 8));
 
       final data = res.data;
-      if (data is Map<String, dynamic> && data['policy'] != null) {
+      if (data is Map && data['policy'] is Map) {
         return AppVersionPolicy.fromJson(
           Map<String, dynamic>.from(data['policy'] as Map),
         );
       }
-      if (data is Map && data['policy'] == null) {
+      if (data is Map && data.containsKey('policy') && data['policy'] == null) {
         return null;
       }
     } catch (e) {
@@ -147,7 +148,33 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
     required int installedBuild,
     required String channel,
   }) async {
-    if (installedBuild < policy.minSupportedBuild) {
+    final prefs = await SharedPreferences.getInstance();
+    final completedReleaseId = prefs.getString(_completedReleaseIdKey);
+
+    int? installedAtMs;
+    try {
+      final info =
+          await _updaterChannel.invokeMapMethod<String, dynamic>('getInstalledAppInfo');
+      installedAtMs = (info?['lastUpdateTime'] as num?)?.toInt();
+    } catch (_) {}
+
+    final isMandatoryPolicy =
+        policy.minSupportedBuild >= policy.latestBuildNumber;
+    final policyUpdatedMs = policy.updatedAt.millisecondsSinceEpoch;
+    final installedBeforePublish =
+        installedAtMs != null && installedAtMs < policyUpdatedMs;
+
+    // Force update if:
+    // 1. Installed build is below minimum supported build, OR
+    // 2. This is a mandatory release published AFTER the user's current APK was
+    //    installed and the user hasn't completed this release_id yet.
+    final needsMandatoryUpdate = installedBuild < policy.minSupportedBuild ||
+        (isMandatoryPolicy &&
+            installedBeforePublish &&
+            policy.latestReleaseId != null &&
+            completedReleaseId != policy.latestReleaseId);
+
+    if (needsMandatoryUpdate) {
       state = state.copyWith(
         status: UpdateGateStatus.mandatoryUpdate,
         policy: policy,
@@ -176,7 +203,10 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       return;
     }
 
-    // Current or newer build installed (never downgrade)
+    // Current or newer build installed (mark this release_id completed if up-to-date)
+    if (policy.latestReleaseId != null && !installedBeforePublish) {
+      await prefs.setString(_completedReleaseIdKey, policy.latestReleaseId!);
+    }
     await _cleanupCachedApks();
     state = state.copyWith(
       status: UpdateGateStatus.current,

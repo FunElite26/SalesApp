@@ -272,7 +272,7 @@ final assignableUsersProvider = FutureProvider<List<Profile>>((ref) async {
 
     if (isSalesHead) {
       // Sales Head can assign to all users & technicians except admins
-      return allProfiles.where((p) => !p.roles.contains(UserRole.admin)).toList();
+      return allProfiles.where((p) => !p.roles.any((r) => r.isAdminEquivalent)).toList();
     }
 
     if (isServiceHead) {
@@ -361,7 +361,7 @@ final assignableProspectsProvider = FutureProvider<List<Prospect>>((ref) async {
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead) ||
-      currentProfile.primaryRole == UserRole.admin ||
+      currentProfile.primaryRole.isAdminEquivalent ||
       currentProfile.primaryRole == UserRole.manager ||
       currentProfile.primaryRole == UserRole.salesHead ||
       currentProfile.primaryRole == UserRole.serviceHead;
@@ -428,7 +428,7 @@ final assignableLeadsProvider = FutureProvider<List<Lead>>((ref) async {
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead) ||
-      currentProfile.primaryRole == UserRole.admin ||
+      currentProfile.primaryRole.isAdminEquivalent ||
       currentProfile.primaryRole == UserRole.manager ||
       currentProfile.primaryRole == UserRole.salesHead ||
       currentProfile.primaryRole == UserRole.serviceHead;

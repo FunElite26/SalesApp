@@ -294,7 +294,7 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
     // Only factory / admin can set it to in_production
     if (status == FactoryOrderStatus.inProduction &&
         role != UserRole.factory &&
-        role != UserRole.admin) {
+        role?.isAdminEquivalent != true) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Only factory team can start production'),
@@ -1837,7 +1837,7 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
                           ),
                         ),
                       ),
-                      if (role == UserRole.admin)
+                      if (role?.isAdminEquivalent == true)
                         TextButton.icon(
                           onPressed: _showManageCustomFieldsSheet,
                           icon: const Icon(Icons.tune, size: 16),
@@ -1853,7 +1853,7 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  if (_customFieldDefs.isEmpty && role == UserRole.admin)
+                  if (_customFieldDefs.isEmpty && role?.isAdminEquivalent == true)
                     Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
@@ -2053,7 +2053,7 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
 
             // Actions
             if ((!isCompleted || _isEditing) && role != UserRole.purchase) ...[
-              if (role == UserRole.factory || role == UserRole.admin)
+              if (role == UserRole.factory || role?.isAdminEquivalent == true)
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton.icon(

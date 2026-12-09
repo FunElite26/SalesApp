@@ -95,10 +95,10 @@ class _PipelineListScreenState extends ConsumerState<PipelineListScreen> {
     final counts = countsAsync.valueOrNull ?? _lastKnownCounts;
     final pipelinesAsync = ref.watch(pipelinesNotifierProvider);
     final profile = ref.watch(currentProfileProvider);
-    final canViewAll = profile?.primaryRole == UserRole.admin ||
+    final canViewAll = (profile?.primaryRole.isAdminEquivalent == true) ||
         profile?.primaryRole == UserRole.manager ||
         profile?.primaryRole == UserRole.salesHead ||
-        profile?.roles.contains(UserRole.admin) == true ||
+        profile?.roles.any((r) => r.isAdminEquivalent) == true ||
         profile?.roles.contains(UserRole.salesHead) == true;
 
     final roles = profile?.roles ?? [];

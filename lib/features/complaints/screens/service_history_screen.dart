@@ -37,7 +37,7 @@ class _ServiceHistoryScreenState extends ConsumerState<ServiceHistoryScreen> {
     final isTechRoute = widget.isTechnicianView || routePath.startsWith('/technician');
     final isTech = isTechRoute || (profile?.roles.contains(UserRole.technician) == true);
     final canViewAll = !isTechRoute &&
-        (profile?.roles.contains(UserRole.admin) == true || 
+        (profile?.roles.any((r) => r.isAdminEquivalent) == true || 
          profile?.roles.contains(UserRole.manager) == true || 
          profile?.roles.contains(UserRole.serviceHead) == true);
 

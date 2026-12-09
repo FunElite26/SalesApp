@@ -56,7 +56,7 @@ class _ComplaintsListScreenState extends ConsumerState<ComplaintsListScreen>
     final techsAsync = ref.watch(availableTechniciansProvider);
     final isPureTechnician = profile != null &&
         profile.roles.contains(UserRole.technician) &&
-        !profile.roles.contains(UserRole.admin) &&
+        !profile.roles.any((r) => r.isAdminEquivalent) &&
         !profile.roles.contains(UserRole.manager) &&
         !profile.roles.contains(UserRole.serviceHead) &&
         !profile.roles.contains(UserRole.complaints);

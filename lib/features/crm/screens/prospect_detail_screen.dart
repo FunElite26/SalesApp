@@ -162,14 +162,14 @@ class _ProspectDetailScreenState extends ConsumerState<ProspectDetailScreen> {
 
     final isSalesOrAdmin = (profile?.primaryRole.isSalesOrAdmin ?? false) ||
         (profile?.roles.any((r) => r.isSalesOrAdmin) ?? false);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
         profile?.primaryRole == UserRole.manager ||
         profile?.primaryRole == UserRole.salesHead ||
-        profile?.roles.contains(UserRole.admin) == true ||
+        profile?.roles.any((r) => r.isAdminEquivalent) == true ||
         profile?.roles.contains(UserRole.salesHead) == true ||
         profile?.roles.contains(UserRole.manager) == true;
-    final isOnlyAdmin = profile?.primaryRole == UserRole.admin ||
-        profile?.roles.contains(UserRole.admin) == true;
+    final isOnlyAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
+        profile?.roles.any((r) => r.isAdminEquivalent) == true;
     final isSalesRole = profile?.primaryRole == UserRole.sales ||
         (profile?.roles.contains(UserRole.sales) ?? false);
     final isAssignedToMe = prospect.assignedTo != null && prospect.assignedTo == profile?.id;

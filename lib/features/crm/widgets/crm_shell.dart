@@ -20,7 +20,7 @@ class CrmShell extends ConsumerWidget {
     final profile = ref.watch(currentProfileProvider);
     final isSalesOrAdmin = profile?.roles.any((r) => r.isSalesOrAdmin) ?? false;
     final isCrmStaff = profile?.roles.contains(UserRole.crmStaff) ?? false;
-    final isAdmin = profile?.roles.contains(UserRole.admin) ?? false;
+    final isAdmin = (profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false;
     final hasComplaints = profile?.roles.contains(UserRole.serviceHead) ?? false;
     final canAccessCrmDashboard = isSalesOrAdmin || isCrmStaff;
     final canAccessCustomers = isSalesOrAdmin; // CRM staff cannot access Customers unless they have sales/admin

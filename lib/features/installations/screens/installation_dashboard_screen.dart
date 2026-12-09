@@ -52,9 +52,9 @@ class _InstallationDashboardScreenState
     final installations = ref.watch(installationsProvider);
     final isLoading = ref.watch(installationsLoadingProvider);
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
         profile?.primaryRole == UserRole.manager ||
-        profile?.roles.contains(UserRole.admin) == true;
+        profile?.roles.any((r) => r.isAdminEquivalent) == true;
 
     final rawName = profile?.fullName.trim() ?? '';
     final displayName = rawName.isNotEmpty

@@ -618,10 +618,10 @@ final customersNotifierProvider =
   final allRoles = profile?.roles ?? [];
 
   // Elevated management roles always view all customers
-  final isElevated = (profile?.roles.contains(UserRole.admin) ?? false) ||
+  final isElevated = ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.manager) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
-      profile?.primaryRole == UserRole.admin ||
+      (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead;
 
@@ -656,10 +656,10 @@ final serviceCustomersNotifierProvider =
   final profile = ref.watch(currentProfileProvider);
   final allRoles = profile?.roles ?? [];
 
-  final isElevated = (profile?.roles.contains(UserRole.admin) ?? false) ||
+  final isElevated = ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
       (profile?.roles.contains(UserRole.manager) ?? false) ||
       (profile?.roles.contains(UserRole.salesHead) ?? false) ||
-      profile?.primaryRole == UserRole.admin ||
+      (profile?.primaryRole.isAdminEquivalent == true) ||
       profile?.primaryRole == UserRole.manager ||
       profile?.primaryRole == UserRole.salesHead;
 

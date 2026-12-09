@@ -47,8 +47,8 @@ class _CustomerSearchPickerState extends ConsumerState<CustomerSearchPicker> {
     final pm = context.pm;
     final customer = widget.selectedCustomer;
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
-        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
+        ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

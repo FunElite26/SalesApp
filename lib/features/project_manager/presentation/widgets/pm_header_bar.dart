@@ -56,7 +56,7 @@ class _PmHeaderBarState extends ConsumerState<PmHeaderBar> {
   String _getTargetRoleDashboard() {
     final profile = ref.read(currentProfileProvider);
     if (profile == null) return AppRoutes.adminDashboard;
-    if (profile.roles.contains(UserRole.admin)) return AppRoutes.adminDashboard;
+    if (profile.roles.any((r) => r.isAdminEquivalent)) return AppRoutes.adminDashboard;
     if (profile.roles.contains(UserRole.manager) ||
         profile.roles.contains(UserRole.salesHead) ||
         profile.roles.contains(UserRole.sales)) {

@@ -70,7 +70,7 @@ final taskSelectableCustomersProvider = FutureProvider<List<Customer>>((ref) asy
   final profile = ref.watch(currentProfileProvider);
   if (profile == null) return [];
 
-  final bool isAdmin = profile.roles.contains(UserRole.admin) || profile.roles.contains(UserRole.manager);
+  final bool isAdmin = profile.roles.any((r) => r.isAdminEquivalent) || profile.roles.contains(UserRole.manager);
   final bool isSalesHead = profile.roles.contains(UserRole.salesHead);
   final bool isSalesPerson = profile.primaryRole == UserRole.sales && !isAdmin && !isSalesHead;
 
@@ -95,9 +95,9 @@ final taskSelectableProspectsProvider = FutureProvider<List<Prospect>>((ref) asy
   final profile = ref.watch(currentProfileProvider);
   if (profile == null) return [];
 
-  final bool isAdmin = profile.roles.contains(UserRole.admin) ||
+  final bool isAdmin = profile.roles.any((r) => r.isAdminEquivalent) ||
       profile.roles.contains(UserRole.manager) ||
-      profile.primaryRole == UserRole.admin ||
+      profile.primaryRole.isAdminEquivalent ||
       profile.primaryRole == UserRole.manager;
   final bool isSalesHead = profile.roles.contains(UserRole.salesHead) ||
       profile.primaryRole == UserRole.salesHead;
@@ -143,7 +143,7 @@ final taskUsersListProvider = FutureProvider<List<Map<String, dynamic>>>((ref) a
     final list = (res as List).cast<Map<String, dynamic>>();
 
     final bool isSalesHead = profile.roles.contains(UserRole.salesHead) &&
-        !profile.roles.contains(UserRole.admin) &&
+        !profile.roles.any((r) => r.isAdminEquivalent) &&
         !profile.roles.contains(UserRole.manager);
 
     if (isSalesHead) {
@@ -183,7 +183,7 @@ class DailyTasksNotifier extends StateNotifier<AsyncValue<List<DailyTask>>> {
       }
 
       final filter = _ref.read(dailyTaskFilterProvider);
-      final bool isAdmin = profile.roles.contains(UserRole.admin) || profile.roles.contains(UserRole.manager);
+      final bool isAdmin = profile.roles.any((r) => r.isAdminEquivalent) || profile.roles.contains(UserRole.manager);
       final bool isSalesHead = profile.roles.contains(UserRole.salesHead);
 
       var query = _supabase.from('daily_tasks').select('*');
@@ -412,7 +412,7 @@ final customerTasksProvider = FutureProvider.family<List<DailyTask>, String>((re
   final profile = ref.watch(currentProfileProvider);
   if (profile == null || customerId.isEmpty) return [];
 
-  final bool isAdmin = profile.roles.contains(UserRole.admin) || profile.roles.contains(UserRole.manager);
+  final bool isAdmin = profile.roles.any((r) => r.isAdminEquivalent) || profile.roles.contains(UserRole.manager);
 
   var query = supabase
       .from('daily_tasks')

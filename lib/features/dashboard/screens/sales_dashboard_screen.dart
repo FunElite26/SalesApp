@@ -300,7 +300,7 @@ class SalesDashboardScreen extends ConsumerWidget {
                         Theme.of(context).brightness == Brightness.dark;
                     final roles = profile?.roles ?? [];
                     final isHeadOrAdmin =
-                        profile?.primaryRole == UserRole.admin ||
+                        (profile?.primaryRole.isAdminEquivalent == true) ||
                             profile?.primaryRole == UserRole.manager ||
                             profile?.primaryRole == UserRole.salesHead ||
                             roles.contains(UserRole.admin) ||

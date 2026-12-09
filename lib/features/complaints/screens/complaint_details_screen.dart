@@ -963,9 +963,9 @@ class _ComplaintDetailsScreenState extends ConsumerState<ComplaintDetailsScreen>
       ),
     );
 
-    final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) && !(profile?.roles.contains(UserRole.admin) ?? false);
+    final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) && !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isAdminOrCoordinator = !isManagerOnly &&
-        ((profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false)) ||
+        (((profile?.primaryRole.isAdminEquivalent == true) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false)) ||
             (profile?.primaryRole == UserRole.serviceHead || (profile?.roles.contains(UserRole.serviceHead) ?? false)));
     final isTechnician = profile?.primaryRole == UserRole.technician;
     final isClosed = complaint.status == 'closed' || complaint.status == 'resolved';
@@ -1003,7 +1003,7 @@ class _ComplaintDetailsScreenState extends ConsumerState<ComplaintDetailsScreen>
               tooltip: 'Edit Complaint',
               onPressed: () => context.push('/complaints/edit/${complaint.id}'),
             ),
-          if ((profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false)) && !isManagerOnly)
+          if (((profile?.primaryRole.isAdminEquivalent == true) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false)) && !isManagerOnly)
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.white),
               tooltip: 'Delete Complaint (Admin Only)',

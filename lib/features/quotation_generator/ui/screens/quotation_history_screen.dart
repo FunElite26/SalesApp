@@ -99,7 +99,7 @@ class _QuotationHistoryScreenState extends ConsumerState<QuotationHistoryScreen>
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.roles.contains(UserRole.admin) ?? false;
+    final isAdmin = (profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false;
 
     return PopScope(
       canPop: false,

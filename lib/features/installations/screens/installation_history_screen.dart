@@ -35,7 +35,7 @@ class _InstallationHistoryScreenState
         .toList();
 
     final isTech = profile?.roles.contains(UserRole.technician) == true;
-    final canViewAll = profile?.roles.contains(UserRole.admin) == true ||
+    final canViewAll = profile?.roles.any((r) => r.isAdminEquivalent) == true ||
         profile?.roles.contains(UserRole.manager) == true ||
         profile?.roles.contains(UserRole.serviceHead) == true;
 

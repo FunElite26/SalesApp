@@ -1789,8 +1789,8 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       return;
     }
 
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
-        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
+        ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isSalesHead = !isAdmin &&
         (profile?.primaryRole == UserRole.salesHead ||
             (profile?.roles.contains(UserRole.salesHead) ?? false));
@@ -2183,8 +2183,8 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
     }
 
     final profile = ref.read(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
-        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
+        ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isSalesHeadSubmitter = !isAdmin &&
         (profile?.primaryRole == UserRole.salesHead ||
             (profile?.roles.contains(UserRole.salesHead) ?? false));
@@ -2581,8 +2581,8 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
     final isPendingApproval =
         _existingQuotation?.status == QuotationStatus.pendingApproval;
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
-        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) ||
+        ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isSalesHead = !isAdmin &&
         (profile?.primaryRole == UserRole.salesHead ||
             (profile?.roles.contains(UserRole.salesHead) ?? false));
@@ -2591,7 +2591,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
       _existingQuotation,
       pipelineCreatedBy: _pipeline?.createdBy,
     );
-    final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) && !(profile?.roles.contains(UserRole.admin) ?? false);
+    final isManagerOnly = (profile?.roles.contains(UserRole.manager) ?? false) && !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final isAdminOrSalesHead = isAdmin || isSalesHead;
     final canEditItemRateAndName = !isManagerOnly && ((widget.leadId == null) || isAdminOrSalesHead);
     final enabled = _isEditing && !isManagerOnly;
@@ -2858,7 +2858,7 @@ class _QuotationFormScreenState extends ConsumerState<QuotationFormScreen> {
             const SizedBox(height: 8),
             _buildPaymentTermsCard(
               enabled,
-              isAdmin: profile?.primaryRole == UserRole.admin ||
+              isAdmin: (profile?.primaryRole.isAdminEquivalent == true) ||
                   profile?.primaryRole == UserRole.salesHead,
             ),
             const SizedBox(height: 20),

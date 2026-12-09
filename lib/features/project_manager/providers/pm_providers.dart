@@ -272,6 +272,27 @@ final pmCustomerPaymentsListProvider =
 });
 
 // -----------------------------------------------------------------------------
+// VENDOR PAYMENTS DATE FILTER & LIST (Project Manager Purchase Mode)
+// -----------------------------------------------------------------------------
+final vendorPaymentsDateFilterProvider =
+    StateProvider<PmPaymentDateFilter>((ref) {
+  return const PmPaymentDateFilter();
+});
+
+final pmVendorPaymentsListProvider =
+    FutureProvider.autoDispose<List<PmCustomerPaymentItem>>((ref) async {
+  final repo = ref.watch(pmLedgerRepositoryProvider);
+  final activeCompany = ref.watch(pmActiveCompanyProvider);
+  final filter = ref.watch(vendorPaymentsDateFilterProvider);
+
+  return repo.getVendorPayments(
+    companyId: activeCompany.id,
+    startDate: filter.startDate,
+    endDate: filter.endDate,
+  );
+});
+
+// -----------------------------------------------------------------------------
 // DROPDOWN OPTIONS (Payment Types & Particulars)
 // -----------------------------------------------------------------------------
 final pmDropdownOptionsProvider = FutureProvider.family<List<String>, String>((ref, category) async {

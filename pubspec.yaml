@@ -1,7 +1,7 @@
 name: salesapp
 description: "IZYHEAT Sales Workflow App — Internal tool for managing the full sales lifecycle."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.7.0+66
 
 environment:
   sdk: ^3.5.0

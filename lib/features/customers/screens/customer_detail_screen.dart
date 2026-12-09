@@ -442,10 +442,10 @@ class CustomerDetailScreen extends ConsumerWidget {
           _CustomerProjectsSection(customerId: customer.id),
           const SizedBox(height: 24),
           _AmcSection(customerId: customer.id),
-          if (role == UserRole.admin ||
+          if (role?.isAdminEquivalent == true ||
               role == UserRole.salesHead ||
               role == UserRole.manager ||
-              (profile?.roles.contains(UserRole.admin) ?? false) ||
+              (profile?.roles.any((r) => r.isAdminEquivalent) == true) ||
               (profile?.roles.contains(UserRole.salesHead) ?? false)) ...[
             const SizedBox(height: 24),
             _SupportingDocumentsCard(customer: customer),
@@ -643,7 +643,7 @@ class _InfoCard extends ConsumerWidget {
       creatorId: customer.createdBy,
       assigneeId: customer.assignedTo,
     );
-    final canAssign = (profile?.roles.contains(UserRole.admin) ?? false) ||
+    final canAssign = ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false) ||
         (profile?.roles.contains(UserRole.salesHead) ?? false) ||
         (profile?.roles.contains(UserRole.manager) ?? false);
 
@@ -3624,7 +3624,7 @@ class _CustomerProjectsSection extends ConsumerWidget {
     final projectsAsync = ref.watch(customerLinkedProjectsProvider(customerId));
     final profile = ref.watch(currentProfileProvider);
     final bool canAccessPm = profile?.roles.any((r) =>
-        r == UserRole.admin ||
+        r.isAdminEquivalent ||
         r == UserRole.manager ||
         r == UserRole.accounts) ?? false;
     final currencyFmt = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);

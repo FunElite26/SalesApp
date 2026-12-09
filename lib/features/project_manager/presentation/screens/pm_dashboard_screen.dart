@@ -234,13 +234,11 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
 
                             const SizedBox(height: 20),
 
-                            if (!isPurchase) ...[
-                              _buildViewModeToggle(),
-                              const SizedBox(height: 16),
-                            ],
+                            _buildViewModeToggle(isPurchase: isPurchase),
+                            const SizedBox(height: 16),
 
-                            if (!isPurchase && _showCustomerPayments)
-                              _buildCustomerPaymentsSection(context)
+                            if (_showCustomerPayments)
+                              _buildPaymentsSection(context, isPurchase: isPurchase)
                             else ...[
                             // Table Title & Action Bar (Matching Screenshot 1)
                             LayoutBuilder(
@@ -780,7 +778,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
     );
   }
 
-  Widget _buildViewModeToggle() {
+  Widget _buildViewModeToggle({required bool isPurchase}) {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
@@ -792,14 +790,14 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildModeChip(
-            label: 'Project Directory',
+            label: isPurchase ? 'Vendor Directory' : 'Project Directory',
             icon: LucideIcons.folderKanban,
             selected: !_showCustomerPayments,
             onTap: () => setState(() => _showCustomerPayments = false),
           ),
           const SizedBox(width: 4),
           _buildModeChip(
-            label: 'Customer Payments',
+            label: isPurchase ? 'Vendor Payment' : 'Customer Payments',
             icon: LucideIcons.indianRupee,
             selected: _showCustomerPayments,
             onTap: () => setState(() => _showCustomerPayments = true),
@@ -848,10 +846,21 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
     );
   }
 
-  Widget _buildCustomerPaymentsSection(BuildContext context) {
+  Widget _buildPaymentsSection(BuildContext context, {required bool isPurchase}) {
     final pm = context.pm;
-    final dateFilter = ref.watch(customerPaymentsDateFilterProvider);
-    final paymentsAsync = ref.watch(pmCustomerPaymentsListProvider);
+    final filterProvider = isPurchase
+        ? vendorPaymentsDateFilterProvider
+        : customerPaymentsDateFilterProvider;
+    final listProvider = isPurchase
+        ? pmVendorPaymentsListProvider
+        : pmCustomerPaymentsListProvider;
+    final dateFilter = ref.watch(filterProvider);
+    final paymentsAsync = ref.watch(listProvider);
+
+    final title = isPurchase ? 'Vendor Payment' : 'Customer Payments';
+    final subtitle = isPurchase
+        ? 'Filter vendor payments by week, month, or custom date range'
+        : 'Filter customer payments by week, month, or custom date range';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -864,21 +873,21 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Column(
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Customer Payments',
-                        style: TextStyle(
+                        title,
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: Color(0xFF0F172A),
                         ),
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Filter customer payments by week, month, or custom date range',
-                        style: TextStyle(
+                        subtitle,
+                        style: const TextStyle(
                           fontSize: 12.5,
                           color: Color(0xFF64748B),
                         ),
@@ -888,8 +897,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                   IconButton(
                     tooltip: 'Refresh Payments',
                     icon: const Icon(LucideIcons.refreshCw, size: 16),
-                    onPressed: () =>
-                        ref.invalidate(pmCustomerPaymentsListProvider),
+                    onPressed: () => ref.invalidate(listProvider),
                   ),
                 ],
               ),
@@ -897,8 +905,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
               PmPaymentDateFilterBar(
                 filter: dateFilter,
                 onChanged: (next) {
-                  ref.read(customerPaymentsDateFilterProvider.notifier).state =
-                      next;
+                  ref.read(filterProvider.notifier).state = next;
                 },
               ),
             ],
@@ -915,7 +922,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
           error: (err, _) => PmCard(
             padding: const EdgeInsets.all(20),
             child: Text(
-              'Error loading customer payments: $err',
+              'Error loading ${isPurchase ? 'vendor' : 'customer'} payments: $err',
               style: TextStyle(color: pm.destructive),
             ),
           ),
@@ -986,7 +993,7 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'No customer payments found for ${dateFilter.rangeSummary}.',
+                            'No ${isPurchase ? 'vendor' : 'customer'} payments found for ${dateFilter.rangeSummary}.',
                             style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
@@ -997,10 +1004,8 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                             const SizedBox(height: 8),
                             TextButton(
                               onPressed: () {
-                                ref
-                                    .read(customerPaymentsDateFilterProvider
-                                        .notifier)
-                                    .state = const PmPaymentDateFilter();
+                                ref.read(filterProvider.notifier).state =
+                                    const PmPaymentDateFilter();
                               },
                               child: const Text('Show All Payments'),
                             ),
@@ -1020,8 +1025,11 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                       padding: const EdgeInsets.only(bottom: 8),
                       child: PmCard(
                         padding: const EdgeInsets.all(12),
-                        onTap: () =>
-                            context.push('/pm/projects/${item.projectId}'),
+                        onTap: () => context.push(
+                          isPurchase
+                              ? '/pm/projects/${item.projectId}?mode=purchase'
+                              : '/pm/projects/${item.projectId}',
+                        ),
                         child: Row(
                           children: [
                             Container(
@@ -1109,11 +1117,13 @@ class _PmDashboardScreenState extends ConsumerState<PmDashboardScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '+ ₹${_currencyFormat.format(e.paymentReceived)}',
-                                  style: const TextStyle(
+                                  '${isPurchase ? '-' : '+'} ₹${_currencyFormat.format(e.paymentReceived)}',
+                                  style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFF16A34A),
+                                    color: isPurchase
+                                        ? const Color(0xFFDC2626)
+                                        : const Color(0xFF16A34A),
                                   ),
                                 ),
                                 const Icon(

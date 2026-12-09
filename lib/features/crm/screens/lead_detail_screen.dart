@@ -98,8 +98,8 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
     final prospect = lead?.prospectId != null ? ref.watch(prospectByIdProvider(lead!.prospectId!)) : null;
     final profile = ref.watch(currentProfileProvider);
     final isSalesOrAdmin = profile?.primaryRole.isSalesOrAdmin ?? false;
-    final isAdmin = profile?.primaryRole == UserRole.admin || profile?.primaryRole == UserRole.manager || profile?.primaryRole == UserRole.salesHead || profile?.roles.contains(UserRole.admin) == true || profile?.roles.contains(UserRole.salesHead) == true || profile?.roles.contains(UserRole.manager) == true;
-    final isStrictAdmin = profile?.primaryRole == UserRole.admin || profile?.roles.contains(UserRole.admin) == true;
+    final isAdmin = (profile?.primaryRole.isAdminEquivalent == true) || profile?.primaryRole == UserRole.manager || profile?.primaryRole == UserRole.salesHead || profile?.roles.any((r) => r.isAdminEquivalent) == true || profile?.roles.contains(UserRole.salesHead) == true || profile?.roles.contains(UserRole.manager) == true;
+    final isStrictAdmin = (profile?.primaryRole.isAdminEquivalent == true) || profile?.roles.any((r) => r.isAdminEquivalent) == true;
     final isSalesRole = profile?.primaryRole == UserRole.sales ||
         profile?.roles.contains(UserRole.sales) == true ||
         (!isAdmin && (lead?.assignedTo == profile?.id || lead?.createdBy == profile?.id));
@@ -1372,7 +1372,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
     final currentLead = ref.read(leadByIdProvider(leadId));
     final isWon = currentLead?.status.toLowerCase() == 'won';
     final profile = ref.read(currentProfileProvider);
-    final isAdmin = (profile?.primaryRole == UserRole.admin) || (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = ((profile?.primaryRole.isAdminEquivalent == true)) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     if (isWon && !isAdmin) return;
     Future.delayed(const Duration(milliseconds: 500), () {
       if (context.mounted) {
@@ -1501,7 +1501,7 @@ class _LeadDetailScreenState extends ConsumerState<LeadDetailScreen> {
 
   static void _showLogDialog(BuildContext context, WidgetRef ref, String leadId, {String defaultType = 'Call', bool isWon = false}) {
     final profile = ref.read(currentProfileProvider);
-    final isAdmin = (profile?.primaryRole == UserRole.admin) || (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = ((profile?.primaryRole.isAdminEquivalent == true)) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     if (isWon && !isAdmin) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -2223,7 +2223,7 @@ class _LeadCommunicationSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final commsAsync = ref.watch(leadCommunicationsProvider(leadId));
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = (profile?.primaryRole == UserRole.admin) || (profile?.roles.contains(UserRole.admin) ?? false);
+    final isAdmin = ((profile?.primaryRole.isAdminEquivalent == true)) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final canAddLog = !isLost && (!isWon || isAdmin);
 
     return Card(
@@ -3648,7 +3648,7 @@ class _LeadQuotationsSectionState
     _isNavigatingToQuotationForm = true;
     try {
       final profile = ref.read(currentProfileProvider);
-      final isAdmin = (profile?.primaryRole == UserRole.admin) || (profile?.roles.contains(UserRole.admin) ?? false);
+      final isAdmin = ((profile?.primaryRole.isAdminEquivalent == true)) || ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
       final isWon = widget.lead.status == 'Won';
       if (isWon && !isAdmin) {
         ScaffoldMessenger.of(context).showSnackBar(

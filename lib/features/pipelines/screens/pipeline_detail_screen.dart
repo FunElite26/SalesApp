@@ -67,7 +67,7 @@ class PipelineDetailScreen extends ConsumerWidget {
           },
         ),
         actions: [
-          if (profile?.roles.contains(UserRole.admin) == true) ...[
+          if (profile?.roles.any((r) => r.isAdminEquivalent) == true) ...[
             if (pipelineAsync.valueOrNull?.status == PipelineStatus.completed)
               TextButton.icon(
                 onPressed: () async {
@@ -86,8 +86,8 @@ class PipelineDetailScreen extends ConsumerWidget {
                     const Text('Unlock', style: TextStyle(color: Colors.white)),
               )
           ],
-          if (profile?.primaryRole == UserRole.admin ||
-              profile?.roles.contains(UserRole.admin) == true)
+          if ((profile?.primaryRole.isAdminEquivalent == true) ||
+              profile?.roles.any((r) => r.isAdminEquivalent) == true)
             IconButton(
               icon: const Icon(Icons.delete_outline, color: Colors.white),
               tooltip: 'Delete Deal (Admin Only)',
@@ -478,7 +478,7 @@ class _PipelineDetailContentState
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 1000;
         final showRightCards = isDealCompleted &&
-            (profile?.roles.contains(UserRole.admin) == true ||
+            (profile?.roles.any((r) => r.isAdminEquivalent) == true ||
                 profile?.roles.contains(UserRole.sales) == true ||
                 profile?.roles.contains(UserRole.manager) == true ||
                 profile?.roles.contains(UserRole.salesHead) == true);
@@ -812,7 +812,7 @@ class _PipelineDetailContentState
             }(),
             stepsConfig: pipeline.stepsConfig,
             pdfUrls: {
-              if (profile?.primaryRole == UserRole.admin ||
+              if ((profile?.primaryRole.isAdminEquivalent == true) ||
                   profile?.primaryRole == UserRole.sales ||
                   profile?.primaryRole == UserRole.salesHead) ...{
                 PipelineStep.quotation: (pipeline.quotation != null &&
@@ -3843,12 +3843,12 @@ class _NocActionCardState extends ConsumerState<_NocActionCard> {
     final profile = ref.watch(currentProfileProvider);
     final bool isManagerOnly =
         (profile?.roles.contains(UserRole.manager) ?? false) &&
-            !(profile?.roles.contains(UserRole.admin) ?? false);
+            !((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false);
     final bool isSalesHeadOnly =
         (profile?.primaryRole == UserRole.salesHead ||
                 (profile?.roles.contains(UserRole.salesHead) ?? false)) &&
-            !(profile?.primaryRole == UserRole.admin ||
-                (profile?.roles.contains(UserRole.admin) ?? false));
+            !((profile?.primaryRole.isAdminEquivalent == true) ||
+                ((profile?.roles.any((r) => r.isAdminEquivalent) == true) ?? false));
 
     return Container(
       padding: const EdgeInsets.all(16),
