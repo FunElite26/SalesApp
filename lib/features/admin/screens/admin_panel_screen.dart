@@ -25,7 +25,8 @@ class AdminPanelScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin || (profile?.roles.contains(UserRole.admin) ?? false);
+    final isSuperAdmin = profile?.isSuperAdmin ?? false;
+    final isAdmin = profile?.isAdminOrSuperAdmin ?? false;
     final isBoq = profile?.primaryRole == UserRole.boq;
 
     if (!isAdmin && !isBoq) {
@@ -80,8 +81,8 @@ class AdminPanelScreen extends ConsumerWidget {
     }
 
     return DefaultTabController(
-      length: 10,
-      initialIndex: initialIndex.clamp(0, 9),
+      length: isSuperAdmin ? 10 : 9,
+      initialIndex: initialIndex.clamp(0, isSuperAdmin ? 9 : 8),
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
@@ -107,40 +108,41 @@ class AdminPanelScreen extends ConsumerWidget {
             child: Container(
               color: AppColors.surface,
               width: double.infinity,
-              child: const TabBar(
+              child: TabBar(
                 isScrollable: true,
                 labelColor: AppColors.primary,
                 unselectedLabelColor: AppColors.textSecondary,
                 indicatorColor: AppColors.primary,
                 indicatorWeight: 3,
                 tabs: [
-                  Tab(text: 'Staff Users', icon: Icon(Icons.people_outline)),
-                  Tab(text: 'Technicians', icon: Icon(Icons.engineering_outlined)),
-                  Tab(text: 'Product Catalog', icon: Icon(Icons.inventory_2_outlined)),
-                  Tab(text: 'PDF Templates', icon: Icon(Icons.picture_as_pdf_outlined)),
-                  Tab(text: 'Manage BOQ Items', icon: Icon(Icons.format_list_bulleted_outlined)),
-                  Tab(text: 'NOC Certificates', icon: Icon(Icons.verified_outlined)),
-                  Tab(text: 'Company Helpline', icon: Icon(Icons.support_agent_outlined)),
-                  Tab(text: 'AMC Management', icon: Icon(Icons.verified_user_outlined)),
-                  Tab(text: 'Configuration', icon: Icon(Icons.settings_suggest_outlined)),
-                  Tab(text: 'App Releases', icon: Icon(Icons.system_update_outlined)),
+                  const Tab(text: 'Staff Users', icon: Icon(Icons.people_outline)),
+                  const Tab(text: 'Technicians', icon: Icon(Icons.engineering_outlined)),
+                  const Tab(text: 'Product Catalog', icon: Icon(Icons.inventory_2_outlined)),
+                  const Tab(text: 'PDF Templates', icon: Icon(Icons.picture_as_pdf_outlined)),
+                  const Tab(text: 'Manage BOQ Items', icon: Icon(Icons.format_list_bulleted_outlined)),
+                  const Tab(text: 'NOC Certificates', icon: Icon(Icons.verified_outlined)),
+                  const Tab(text: 'Company Helpline', icon: Icon(Icons.support_agent_outlined)),
+                  const Tab(text: 'AMC Management', icon: Icon(Icons.verified_user_outlined)),
+                  const Tab(text: 'Configuration', icon: Icon(Icons.settings_suggest_outlined)),
+                  if (isSuperAdmin)
+                    const Tab(text: 'App Releases', icon: Icon(Icons.system_update_outlined)),
                 ],
               ),
             ),
           ),
         ),
-        body: const TabBarView(
+        body: TabBarView(
           children: [
-            UserManagementScreen(isEmbedded: true),
-            TechniciansTabScreen(isEmbedded: true),
-            ProductCatalogScreen(isEmbedded: true),
-            PdfTemplateScreen(isEmbedded: true),
-            ManageBoqItemsScreen(isEmbedded: true),
-            NocCertificateSettingsScreen(isEmbedded: true),
-            CompanyHelplineScreen(isEmbedded: true),
-            AmcManagementScreen(isEmbedded: true),
-            AdminConfigurationScreen(isEmbedded: true),
-            AppReleaseManagementScreen(isEmbedded: true),
+            const UserManagementScreen(isEmbedded: true),
+            const TechniciansTabScreen(isEmbedded: true),
+            const ProductCatalogScreen(isEmbedded: true),
+            const PdfTemplateScreen(isEmbedded: true),
+            const ManageBoqItemsScreen(isEmbedded: true),
+            const NocCertificateSettingsScreen(isEmbedded: true),
+            const CompanyHelplineScreen(isEmbedded: true),
+            const AmcManagementScreen(isEmbedded: true),
+            const AdminConfigurationScreen(isEmbedded: true),
+            if (isSuperAdmin) const AppReleaseManagementScreen(isEmbedded: true),
           ],
         ),
       ),

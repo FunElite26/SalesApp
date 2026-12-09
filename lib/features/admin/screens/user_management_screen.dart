@@ -67,7 +67,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     super.dispose();
   }
 
-  void _showRoleSearchDialog(List<Profile> allUsers) {
+  void _showRoleSearchDialog(List<Profile> allUsers, bool isCurrentSuperAdmin) {
     showDialog(
       context: context,
       builder: (dialogCtx) {
@@ -75,7 +75,10 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
             final availableRoles = UserRole.values
-                .where((r) => r != UserRole.customer && r != UserRole.technician)
+                .where((r) =>
+                    r != UserRole.customer &&
+                    r != UserRole.technician &&
+                    (isCurrentSuperAdmin || r != UserRole.superAdmin))
                 .toList()
               ..sort((a, b) => a.displayName.compareTo(b.displayName));
 
@@ -221,6 +224,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
 
   Color _getRoleColor(UserRole role) {
     switch (role) {
+      case UserRole.superAdmin:
+        return const Color(0xFF312E81);
       case UserRole.admin:
         return AppColors.primary;
       case UserRole.manager:
@@ -254,6 +259,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
 
   IconData _getRoleIcon(UserRole role) {
     switch (role) {
+      case UserRole.superAdmin:
+        return Icons.verified_user_outlined;
       case UserRole.admin:
         return Icons.admin_panel_settings_outlined;
       case UserRole.manager:
@@ -289,9 +296,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
   Widget build(BuildContext context) {
     final usersAsync = ref.watch(usersListProvider);
     final currentProfile = ref.watch(currentProfileProvider);
-    final isCurrentAdmin =
-        currentProfile?.roles.contains(UserRole.admin) == true ||
-            currentProfile?.primaryRole == UserRole.admin;
+    final isCurrentSuperAdmin = currentProfile?.isSuperAdmin == true;
+    final isCurrentAdmin = currentProfile?.isAdminOrSuperAdmin == true;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -302,7 +308,10 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
             ),
       body: usersAsync.when(
         data: (users) {
-          final filteredUsers = users.where((u) {
+          final visibleUsers = isCurrentSuperAdmin
+              ? users
+              : users.where((u) => !u.isSuperAdmin).toList();
+          final filteredUsers = visibleUsers.where((u) {
             final matchesRole = _selectedRoleFilter == null ||
                 u.primaryRole == _selectedRoleFilter ||
                 u.roles.contains(_selectedRoleFilter);
@@ -368,7 +377,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
 
                     // Searchable Role Dropdown Button
                     InkWell(
-                      onTap: () => _showRoleSearchDialog(users),
+                      onTap: () => _showRoleSearchDialog(visibleUsers, isCurrentSuperAdmin),
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         height: 42,
@@ -551,7 +560,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                                       user: user,
                                       onToggleActive: () => _toggleActive(user),
                                       onChangeRole: (newRole) => _changeRole(user, newRole),
-                                      onEdit: () => _editUser(user, isCurrentAdmin),
+                                      onEdit: () => _editUser(user, isCurrentAdmin, isCurrentSuperAdmin),
                                       onDelete: () => _deleteUser(user),
                                     )),
                               ],
@@ -569,7 +578,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
         error: (e, _) => Center(child: Text('Error: $e')),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCreateUserDialog(isCurrentAdmin),
+        onPressed: () => _showCreateUserDialog(isCurrentAdmin, isCurrentSuperAdmin),
         icon: const Icon(Icons.person_add_outlined),
         label: const Text('Add User',
             style: TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w600)),
@@ -752,7 +761,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     }
   }
 
-  void _editUser(Profile user, bool isCurrentAdmin) {
+  void _editUser(Profile user, bool isCurrentAdmin, bool isCurrentSuperAdmin) {
     final nameController = TextEditingController(text: user.fullName);
     final emailController = TextEditingController(text: user.email);
     final phoneController = TextEditingController(text: user.phone ?? '');
@@ -899,7 +908,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                     items: (UserRole.values
                             .where((r) =>
                                 r != UserRole.customer &&
-                                (isCurrentAdmin || r != UserRole.admin))
+                                (isCurrentAdmin || r != UserRole.admin) &&
+                                (isCurrentSuperAdmin || r != UserRole.superAdmin))
                             .toList()
                           ..sort((a, b) => a.displayName
                               .toLowerCase()
@@ -992,7 +1002,7 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
     );
   }
 
-  void _showCreateUserDialog(bool isCurrentAdmin) {
+  void _showCreateUserDialog(bool isCurrentAdmin, bool isCurrentSuperAdmin) {
     final nameController = TextEditingController();
     final emailController = TextEditingController();
     final phoneController = TextEditingController();
@@ -1058,7 +1068,8 @@ class _UserManagementScreenState extends ConsumerState<UserManagementScreen> {
                   items: (UserRole.values
                           .where((r) =>
                               r != UserRole.customer &&
-                              (isCurrentAdmin || r != UserRole.admin))
+                              (isCurrentAdmin || r != UserRole.admin) &&
+                              (isCurrentSuperAdmin || r != UserRole.superAdmin))
                           .toList()
                         ..sort((a, b) => a.displayName
                             .toLowerCase()
@@ -1404,6 +1415,8 @@ class _UserTile extends StatelessWidget {
 
   Color _getRoleColor(UserRole role) {
     switch (role) {
+      case UserRole.superAdmin:
+        return const Color(0xFF312E81);
       case UserRole.admin:
         return AppColors.primary;
       case UserRole.manager:

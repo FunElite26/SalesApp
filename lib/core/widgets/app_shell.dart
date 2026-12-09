@@ -364,10 +364,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final Color logoIconBg = Colors.white.withValues(alpha: 0.12);
     const Color logoIcon = Colors.white;
 
-    final hasAdmin = roles.any((r) => r == UserRole.admin);
+    final hasAdmin = roles.any((r) => r.isAdminEquivalent);
     final isManager = roles.any((r) => r == UserRole.manager);
     final hasAdminOrManager =
-        roles.any((r) => r == UserRole.admin || r == UserRole.manager);
+        roles.any((r) => r.isAdminEquivalent || r == UserRole.manager);
     final isServiceHead = RoleAccess.isServiceHead(roles);
     final hasSales =
         roles.any((r) => r == UserRole.sales || r == UserRole.salesHead);
@@ -1862,7 +1862,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
     }
 
-    final bool hasAdmin = roles.any((r) => r == UserRole.admin);
+    final bool hasAdmin = roles.any((r) => r.isAdminEquivalent);
     final bool isManager = roles.any((r) => r == UserRole.manager);
     final bool hasAdminOrManager = hasAdmin || isManager;
     final bool isServiceHead = RoleAccess.isServiceHead(roles);

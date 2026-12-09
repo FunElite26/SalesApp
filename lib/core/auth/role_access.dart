@@ -29,10 +29,15 @@ class RoleAccess {
     return _roles(profileOrRoles).contains(UserRole.serviceHead);
   }
 
-  /// Returns true if user has any of the specified roles or is an Admin.
+  /// Returns true if user has Super Admin role.
+  static bool isSuperAdmin(dynamic profileOrRoles) {
+    return _roles(profileOrRoles).contains(UserRole.superAdmin);
+  }
+
+  /// Returns true if user has any of the specified roles or is an Admin / Super Admin.
   static bool hasAnyRole(dynamic profileOrRoles, List<UserRole> targetRoles) {
     final roles = _roles(profileOrRoles);
-    if (roles.contains(UserRole.admin)) return true;
+    if (roles.any((r) => r.isAdminEquivalent)) return true;
     return roles.any((r) => targetRoles.contains(r));
   }
 
@@ -184,8 +189,8 @@ class RoleAccess {
     if (profile == null) return false;
     final roles = profile.roles.isNotEmpty ? profile.roles : [profile.primaryRole];
 
-    // Admin, Manager, Sales Head can view all deals at all stages
-    if (roles.contains(UserRole.admin) ||
+    // Super Admin, Admin, Manager, Sales Head can view all deals at all stages
+    if (roles.any((r) => r.isAdminEquivalent) ||
         roles.contains(UserRole.manager) ||
         roles.contains(UserRole.salesHead)) {
       return true;
@@ -259,29 +264,34 @@ class RoleAccess {
   /// User management (Admin panel)
   static bool canManageUsers(dynamic profileOrRoles) {
     final roles = _roles(profileOrRoles);
-    return roles.contains(UserRole.admin);
+    return roles.any((r) => r.isAdminEquivalent);
   }
 
   /// Product Catalog management & Add Product
   static bool canManageCatalog(dynamic profileOrRoles) {
     final roles = _roles(profileOrRoles);
-    return roles.contains(UserRole.admin);
+    return roles.any((r) => r.isAdminEquivalent);
   }
 
   /// Admin PDF Templates & settings
   static bool canManagePdfTemplates(dynamic profileOrRoles) {
     final roles = _roles(profileOrRoles);
-    return roles.contains(UserRole.admin);
+    return roles.any((r) => r.isAdminEquivalent);
   }
 
   /// Admin Configuration
   static bool canManageConfiguration(dynamic profileOrRoles) {
     final roles = _roles(profileOrRoles);
-    return roles.contains(UserRole.admin);
+    return roles.any((r) => r.isAdminEquivalent);
+  }
+
+  /// App Releases management (Super Admin ONLY)
+  static bool canManageAppReleases(dynamic profileOrRoles) {
+    return isSuperAdmin(profileOrRoles);
   }
 
   /// Whether [profile] can manually approve or reject a specific [quotation].
-  /// - Admins can approve/reject any quotation.
+  /// - Admins / Super Admins can approve/reject any quotation.
   /// - Sales Head can manually approve/reject quotations submitted by Sales Executives,
   ///   but CANNOT approve quotations created/submitted by Sales Head (or themselves) —
   ///   those require Admin approval.
@@ -292,7 +302,7 @@ class RoleAccess {
   }) {
     if (profile == null) return false;
     final roles = _roles(profile);
-    if (roles.contains(UserRole.admin)) return true;
+    if (roles.any((r) => r.isAdminEquivalent)) return true;
 
     final hasApproveRole = roles.any((r) => r.canApproveQuotations);
     if (!hasApproveRole) return false;

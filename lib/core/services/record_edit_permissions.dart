@@ -20,12 +20,12 @@ class RecordEditPermissions {
 
     // Manager role has strictly read-only access in all modules (no edit or delete permission)
     final isManagerOnly = (userRole == UserRole.manager || allRoles.contains(UserRole.manager)) &&
-        userRole != UserRole.admin &&
-        !allRoles.contains(UserRole.admin);
+        userRole?.isAdminEquivalent != true &&
+        !allRoles.any((r) => r.isAdminEquivalent);
     if (isManagerOnly) return false;
 
-    // Admin users can edit any record
-    final isAdmin = userRole == UserRole.admin || allRoles.contains(UserRole.admin);
+    // Admin / Super Admin users can edit any record
+    final isAdmin = userRole?.isAdminEquivalent == true || allRoles.any((r) => r.isAdminEquivalent);
     if (isAdmin) return true;
 
     // Creator can edit
@@ -55,11 +55,11 @@ class RecordEditPermissions {
 
     // Manager role has strictly read-only access in all modules (no edit or delete permission)
     final isManagerOnly = (userRole == UserRole.manager || allRoles.contains(UserRole.manager)) &&
-        userRole != UserRole.admin &&
-        !allRoles.contains(UserRole.admin);
+        userRole?.isAdminEquivalent != true &&
+        !allRoles.any((r) => r.isAdminEquivalent);
     if (isManagerOnly) return false;
 
-    final isAdmin = userRole == UserRole.admin || allRoles.contains(UserRole.admin);
+    final isAdmin = userRole?.isAdminEquivalent == true || allRoles.any((r) => r.isAdminEquivalent);
     if (isAdmin) return true;
 
     final isCreator = currentUserId == creatorId;

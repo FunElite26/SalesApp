@@ -16,6 +16,7 @@ interface CreateUserRequest {
   full_name: string;
   phone?: string;
   role:
+    | "super_admin"
     | "admin"
     | "sales"
     | "factory"
@@ -63,11 +64,19 @@ serve(async (req) => {
 
     const { data: callerProfile } = await supabase
       .from("profiles")
-      .select("role, is_active")
+      .select("role, roles, is_active")
       .eq("id", callingUser.id)
       .single();
 
-    if (callerProfile?.role !== "admin" || !callerProfile?.is_active) {
+    const callerRoles = Array.isArray(callerProfile?.roles) ? callerProfile.roles : [];
+    const isCallerSuperAdmin =
+      callerProfile?.role === "super_admin" || callerRoles.includes("super_admin");
+    const isCallerAdmin =
+      isCallerSuperAdmin ||
+      callerProfile?.role === "admin" ||
+      callerRoles.includes("admin");
+
+    if (!isCallerAdmin || !callerProfile?.is_active) {
       return new Response(JSON.stringify({ error: "Admin access required" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -93,6 +102,7 @@ serve(async (req) => {
     }
 
     const validRoles = [
+      "super_admin",
       "admin",
       "sales",
       "factory",
@@ -111,6 +121,13 @@ serve(async (req) => {
       return new Response(
         JSON.stringify({ error: "Invalid role" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    if (role === "super_admin" && !isCallerSuperAdmin) {
+      return new Response(
+        JSON.stringify({ error: "Only Super Admin can create a Super Admin" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -139,6 +156,7 @@ serve(async (req) => {
         email,
         phone: phone || null,
         role,
+        roles: [role],
         is_active: true,
       });
 

@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/models/user_role.dart';
 import '../../../core/providers/supabase_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -299,13 +298,12 @@ class _AppReleaseManagementScreenState
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(currentProfileProvider);
-    final isAdmin = profile?.primaryRole == UserRole.admin ||
-        (profile?.roles.contains(UserRole.admin) ?? false);
+    final isSuperAdmin = profile?.isSuperAdmin ?? false;
 
-    if (!isAdmin) {
+    if (!isSuperAdmin) {
       return const Center(
         child: Text(
-          'Access restricted to Release Administrators.',
+          'Access restricted to Super Administrators.',
           style: TextStyle(color: AppColors.textSecondary),
         ),
       );
@@ -318,7 +316,7 @@ class _AppReleaseManagementScreenState
     final body = RefreshIndicator(
       onRefresh: () async => _refreshAll(),
       child: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
         children: [
           // Active Policies
           _SectionCard(
@@ -537,7 +535,7 @@ class _AppReleaseManagementScreenState
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(
-                        '${r.status.toUpperCase()} • Min Build ${r.minSupportedBuild} • ${df.format(r.publishedAt ?? r.createdAt)}',
+                        '${r.status.toUpperCase()} • Min Build ${r.minSupportedBuild} • ${df.format((r.publishedAt ?? r.createdAt).toLocal())}',
                       ),
                       trailing: r.status == 'draft'
                           ? TextButton(
@@ -565,21 +563,57 @@ class _AppReleaseManagementScreenState
                   return const Text('No audit logs yet.');
                 }
                 final df = DateFormat('dd MMM yyyy, hh:mm a');
-                return Column(
-                  children: logs.map((l) {
-                    final dt = DateTime.tryParse(l['created_at']?.toString() ?? '');
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        l['action']?.toString().toUpperCase() ?? '',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${l['details'] ?? ''}\n${dt != null ? df.format(dt) : ''}',
-                      ),
-                    );
-                  }).toList(),
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 280),
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: logs.length,
+                    separatorBuilder: (_, __) =>
+                        const Divider(height: 12, color: AppColors.border),
+                    itemBuilder: (context, index) {
+                      final l = logs[index];
+                      final dt =
+                          DateTime.tryParse(l['created_at']?.toString() ?? '')
+                              ?.toLocal();
+                      final detailsText = _formatAuditDetails(l['details']);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                l['action']?.toString().toUpperCase() ?? '',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              if (dt != null)
+                                Text(
+                                  df.format(dt),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (detailsText.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              detailsText,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -596,6 +630,31 @@ class _AppReleaseManagementScreenState
       appBar: AppBar(title: const Text('App Release Management')),
       body: body,
     );
+  }
+
+  String _formatAuditDetails(dynamic details) {
+    if (details is! Map) return details?.toString() ?? '';
+    final parts = <String>[];
+    if (details['version_name'] != null) {
+      parts.add('v${details['version_name']}');
+    }
+    if (details['build_number'] != null) {
+      parts.add('Build ${details['build_number']}');
+    }
+    if (details['min_supported_build'] != null) {
+      parts.add('Min ${details['min_supported_build']}');
+    }
+    if (details['channel'] != null) {
+      parts.add('${details['channel']}');
+    }
+    if (details['reason'] != null) {
+      parts.add('${details['reason']}');
+    }
+    if (details['topic'] != null) {
+      final sent = details['sent'] == true ? 'sent' : 'failed';
+      parts.add('FCM ${details['topic']} ($sent)');
+    }
+    return parts.isEmpty ? details.toString() : parts.join(' • ');
   }
 }
 

@@ -31,8 +31,13 @@ class Profile {
     required this.updatedAt,
   });
 
+  bool get isSuperAdmin => roles.contains(UserRole.superAdmin);
+  bool get isAdminOrSuperAdmin =>
+      isSuperAdmin || roles.contains(UserRole.admin);
+
   UserRole get primaryRole {
     if (roles.isEmpty) return UserRole.customer;
+    if (roles.contains(UserRole.superAdmin)) return UserRole.superAdmin;
     if (roles.contains(UserRole.admin)) return UserRole.admin;
     if (roles.contains(UserRole.manager)) return UserRole.manager;
     if (roles.contains(UserRole.salesHead)) return UserRole.salesHead;

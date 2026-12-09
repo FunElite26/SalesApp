@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 enum UserRole {
+  superAdmin,
   admin,
   manager,
   sales,
@@ -20,6 +21,7 @@ enum UserRole {
 
   static UserRole fromString(String value) {
     switch (value) {
+      case 'super_admin': return UserRole.superAdmin;
       case 'admin': return UserRole.admin;
       case 'manager': return UserRole.manager;
       case 'sales': return UserRole.sales;
@@ -40,6 +42,7 @@ enum UserRole {
 
   String get value {
     switch (this) {
+      case UserRole.superAdmin: return 'super_admin';
       case UserRole.admin: return 'admin';
       case UserRole.manager: return 'manager';
       case UserRole.sales: return 'sales';
@@ -59,6 +62,8 @@ enum UserRole {
 
   String get displayName {
     switch (this) {
+      case UserRole.superAdmin:
+        return 'Super Admin';
       case UserRole.admin:
         return 'Admin';
       case UserRole.manager:
@@ -90,48 +95,52 @@ enum UserRole {
     }
   }
 
+  bool get isSuperAdmin => this == UserRole.superAdmin;
+  bool get isAdminEquivalent =>
+      this == UserRole.admin || this == UserRole.superAdmin;
+
   bool get canViewAllCustomers =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.salesHead ||
       this == UserRole.serviceHead ||
       this == UserRole.accounts;
 
   bool get canViewAllPipelines =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.salesHead;
 
-  bool get canCreateCustomers => this == UserRole.admin;
-  bool get canCreateDeals => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead;
-  bool get canEditCustomers => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead;
+  bool get canCreateCustomers => isAdminEquivalent;
+  bool get canCreateDeals => this == UserRole.sales || isAdminEquivalent || this == UserRole.salesHead;
+  bool get canEditCustomers => this == UserRole.sales || isAdminEquivalent || this == UserRole.salesHead;
   bool get canCreateQuotation =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.sales ||
       this == UserRole.salesHead;
-  bool get canConfirmQuotations => this == UserRole.sales || this == UserRole.admin || this == UserRole.salesHead || this == UserRole.serviceHead;
-  bool get canApproveQuotations => this == UserRole.admin || this == UserRole.salesHead;
-  bool get canManageUsers => this == UserRole.admin;
-  bool get canManageCatalog => this == UserRole.admin;
-  bool get canViewFactoryQueue => this == UserRole.factory || this == UserRole.admin || this == UserRole.manager;
-  bool get canViewPurchaseQueue => this == UserRole.purchase || this == UserRole.admin || this == UserRole.manager;
-  bool get canExportAll => this == UserRole.admin || this == UserRole.manager || this == UserRole.serviceHead || this == UserRole.salesHead;
+  bool get canConfirmQuotations => this == UserRole.sales || isAdminEquivalent || this == UserRole.salesHead || this == UserRole.serviceHead;
+  bool get canApproveQuotations => isAdminEquivalent || this == UserRole.salesHead;
+  bool get canManageUsers => isAdminEquivalent;
+  bool get canManageCatalog => isAdminEquivalent;
+  bool get canViewFactoryQueue => this == UserRole.factory || isAdminEquivalent || this == UserRole.manager;
+  bool get canViewPurchaseQueue => this == UserRole.purchase || isAdminEquivalent || this == UserRole.manager;
+  bool get canExportAll => isAdminEquivalent || this == UserRole.manager || this == UserRole.serviceHead || this == UserRole.salesHead;
   bool get canViewCustomerPersonalData =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.sales ||
       this == UserRole.salesHead ||
       this == UserRole.serviceHead;
   bool get canActivateWarrantyCard =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.serviceHead;
 
-  bool get canDeleteCustomer => this == UserRole.admin;
+  bool get canDeleteCustomer => isAdminEquivalent;
 
   bool get canViewProducts => true;
 
   bool get canAccessCrm =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.sales ||
       this == UserRole.salesHead ||
@@ -139,20 +148,20 @@ enum UserRole {
       this == UserRole.crmStaff;
 
   bool get canAccessInstallation =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.serviceHead ||
       this == UserRole.installation ||
       this == UserRole.salesHead;
 
   bool get canAccessComplaints =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.serviceHead ||
       this == UserRole.complaints;
 
   bool get canAccessBoq =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.serviceHead ||
       this == UserRole.boq ||
@@ -161,19 +170,21 @@ enum UserRole {
       this == UserRole.factory;
 
   bool get canViewAllReports =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.serviceHead ||
       this == UserRole.salesHead ||
       this == UserRole.accounts;
 
   bool get isSalesOrAdmin =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.sales ||
       this == UserRole.salesHead;
 
   Color get roleColor {
     switch (this) {
+      case UserRole.superAdmin:
+        return const Color(0xFF4338CA); // Deep Indigo
       case UserRole.admin:
         return const Color(0xFF6366F1); // Indigo
       case UserRole.manager:
@@ -206,12 +217,14 @@ enum UserRole {
   }
 
   bool get canAccessProjectManager =>
-      this == UserRole.admin ||
+      isAdminEquivalent ||
       this == UserRole.manager ||
       this == UserRole.accounts;
 
   List<Color> get gradientColors {
     switch (this) {
+      case UserRole.superAdmin:
+        return const [Color(0xFF312E81), Color(0xFF4F46E5)];
       case UserRole.admin:
         return const [Color(0xFF4F46E5), Color(0xFF7C3AED)];
       case UserRole.manager:

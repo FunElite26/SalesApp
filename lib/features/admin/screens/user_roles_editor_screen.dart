@@ -73,12 +73,15 @@ class _UserRolesEditorScreenState extends ConsumerState<UserRolesEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final currentProfile = ref.watch(currentProfileProvider);
-    final isCurrentAdmin = currentProfile?.roles.contains(UserRole.admin) == true ||
-        currentProfile?.primaryRole == UserRole.admin;
+    final isCurrentSuperAdmin = currentProfile?.isSuperAdmin == true;
+    final isCurrentAdmin = currentProfile?.isAdminOrSuperAdmin == true;
 
-    // Show available roles (excluding customer, and excluding admin if current user is not admin), sorted A->Z
+    // Show available roles (excluding customer, admin if not admin, superAdmin if not superAdmin), sorted A->Z
     final availableRoles = UserRole.values
-        .where((r) => r != UserRole.customer && (isCurrentAdmin || r != UserRole.admin))
+        .where((r) =>
+            r != UserRole.customer &&
+            (isCurrentAdmin || r != UserRole.admin) &&
+            (isCurrentSuperAdmin || r != UserRole.superAdmin))
         .toList()
       ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
 
@@ -96,6 +99,7 @@ class _UserRolesEditorScreenState extends ConsumerState<UserRolesEditorScreen> {
                 final role = availableRoles[index];
                 final isSelected = _selectedRoles.contains(role);
 
+                final hasSuperAdmin = _selectedRoles.contains(UserRole.superAdmin);
                 final hasAdmin = _selectedRoles.contains(UserRole.admin);
                 final hasManager = _selectedRoles.contains(UserRole.manager);
                 final hasSalesHead = _selectedRoles.contains(UserRole.salesHead);
@@ -104,7 +108,10 @@ class _UserRolesEditorScreenState extends ConsumerState<UserRolesEditorScreen> {
                 bool isDisabled = false;
                 String subtitleText = 'ID: ${role.name}';
 
-                if (hasAdmin && role != UserRole.admin) {
+                if (hasSuperAdmin && role != UserRole.superAdmin) {
+                  isDisabled = true;
+                  subtitleText = 'Disabled (Super Admin has full access to all roles)';
+                } else if (hasAdmin && role != UserRole.admin) {
                   isDisabled = true;
                   subtitleText = 'Disabled (Admin has full access to all roles)';
                 } else if (hasManager && role != UserRole.manager && role != UserRole.admin) {

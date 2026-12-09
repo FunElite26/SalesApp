@@ -262,7 +262,8 @@ final routerProvider = Provider<GoRouter>((ref) {
           if (isOnAuth) {
             return _getRoleHome(profile.primaryRole);
           }
-          final bool isAdmin = profile.roles.contains(UserRole.admin);
+          final bool isSuperAdmin = profile.roles.contains(UserRole.superAdmin);
+          final bool isAdmin = isSuperAdmin || profile.roles.contains(UserRole.admin);
           final bool isManager = profile.roles.contains(UserRole.manager);
           final bool isSalesHead = profile.roles.contains(UserRole.salesHead);
           final bool isServiceHead =
@@ -274,9 +275,13 @@ final routerProvider = Provider<GoRouter>((ref) {
             return AppRoutes.customers;
           }
 
-          // Guard Admin screens: strictly admin (Manager & Service Head cannot access Admin Panel or /admin routes, except pdfList)
+          // Guard Admin screens: strictly admin (or superAdmin for /admin/app-releases)
           if (location.startsWith('/admin')) {
-            if (location == AppRoutes.pdfList &&
+            if (location == AppRoutes.appReleases) {
+              if (!isSuperAdmin) {
+                return _getRoleHome(profile.primaryRole);
+              }
+            } else if (location == AppRoutes.pdfList &&
                 (isAdminOrManager || isServiceHead)) {
               // Allowed for viewing pdf list
             } else if (!isAdmin) {
@@ -330,7 +335,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
           // Guard Accounts role: access to Unified Dashboard, Project Manager, and standard operational screens
           if (profile.roles.contains(UserRole.accounts) &&
-              !profile.roles.contains(UserRole.admin) &&
+              !isAdmin &&
               !profile.roles.contains(UserRole.manager)) {
             final isAllowedAccountsRoute = location.startsWith('/accounts') ||
                 location == AppRoutes.unifiedDashboard ||
@@ -999,6 +1004,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
 String getRoleHome(UserRole role) {
   switch (role) {
+    case UserRole.superAdmin:
     case UserRole.admin:
       return AppRoutes.adminDashboard;
     case UserRole.manager:

@@ -215,14 +215,14 @@ serve(async (req) => {
         .eq("id", actorId)
         .maybeSingle();
 
-      const isAdmin =
+      const isSuperAdmin =
         profile?.is_active !== false &&
-        (profile?.role === "admin" ||
-          (Array.isArray(profile?.roles) && profile.roles.includes("admin")));
+        (profile?.role === "super_admin" ||
+          (Array.isArray(profile?.roles) && profile.roles.includes("super_admin")));
 
-      if (!isAdmin) {
+      if (!isSuperAdmin) {
         return new Response(
-          JSON.stringify({ error: "Forbidden: Admin role required" }),
+          JSON.stringify({ error: "Forbidden: Super Admin role required" }),
           { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
