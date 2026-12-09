@@ -1,5 +1,31 @@
 // lib/features/app_updates/models/app_update_models.dart
 
+class ApkAbiVariant {
+  final String apkStoragePath;
+  final int apkSizeBytes;
+  final String sha256;
+
+  const ApkAbiVariant({
+    required this.apkStoragePath,
+    required this.apkSizeBytes,
+    required this.sha256,
+  });
+
+  factory ApkAbiVariant.fromJson(Map<String, dynamic> json) {
+    return ApkAbiVariant(
+      apkStoragePath: json['apk_storage_path']?.toString() ?? '',
+      apkSizeBytes: (json['apk_size_bytes'] as num?)?.toInt() ?? 0,
+      sha256: json['sha256']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'apk_storage_path': apkStoragePath,
+        'apk_size_bytes': apkSizeBytes,
+        'sha256': sha256,
+      };
+}
+
 class AppVersionPolicy {
   final String id;
   final String platform;
@@ -11,6 +37,7 @@ class AppVersionPolicy {
   final String apkStoragePath;
   final int apkSizeBytes;
   final String sha256;
+  final Map<String, ApkAbiVariant> abiVariants;
   final String releaseTitle;
   final String? releaseNotes;
   final DateTime updatedAt;
@@ -26,6 +53,7 @@ class AppVersionPolicy {
     required this.apkStoragePath,
     required this.apkSizeBytes,
     required this.sha256,
+    this.abiVariants = const {},
     required this.releaseTitle,
     this.releaseNotes,
     required this.updatedAt,
@@ -43,11 +71,42 @@ class AppVersionPolicy {
       apkStoragePath: json['apk_storage_path']?.toString() ?? '',
       apkSizeBytes: (json['apk_size_bytes'] as num?)?.toInt() ?? 0,
       sha256: json['sha256']?.toString() ?? '',
+      abiVariants: _parseAbiVariants(json['abi_variants']),
       releaseTitle: json['release_title']?.toString() ?? 'App Update',
       releaseNotes: json['release_notes']?.toString(),
       updatedAt: DateTime.tryParse(json['updated_at']?.toString() ?? '') ??
           DateTime.now(),
     );
+  }
+
+  static Map<String, ApkAbiVariant> _parseAbiVariants(dynamic raw) {
+    if (raw is! Map) return const {};
+    final result = <String, ApkAbiVariant>{};
+    raw.forEach((key, value) {
+      if (value is Map) {
+        final variant = ApkAbiVariant.fromJson(Map<String, dynamic>.from(value));
+        if (variant.apkStoragePath.isNotEmpty) {
+          result[key.toString()] = variant;
+        }
+      }
+    });
+    return result;
+  }
+
+  ApkAbiVariant resolveVariant(List<String> supportedAbis) {
+    for (final abi in supportedAbis) {
+      final match = abiVariants[abi];
+      if (match != null && match.apkStoragePath.isNotEmpty) {
+        return match;
+      }
+    }
+    return abiVariants['universal'] ??
+        abiVariants['arm64-v8a'] ??
+        ApkAbiVariant(
+          apkStoragePath: apkStoragePath,
+          apkSizeBytes: apkSizeBytes,
+          sha256: sha256,
+        );
   }
 
   Map<String, dynamic> toJson() => {
@@ -61,6 +120,7 @@ class AppVersionPolicy {
         'apk_storage_path': apkStoragePath,
         'apk_size_bytes': apkSizeBytes,
         'sha256': sha256,
+        'abi_variants': abiVariants.map((k, v) => MapEntry(k, v.toJson())),
         'release_title': releaseTitle,
         'release_notes': releaseNotes,
         'updated_at': updatedAt.toIso8601String(),

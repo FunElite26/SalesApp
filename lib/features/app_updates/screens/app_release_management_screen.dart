@@ -61,6 +61,20 @@ class AppReleaseManagementScreen extends ConsumerStatefulWidget {
       _AppReleaseManagementScreenState();
 }
 
+class _PickedAbiApk {
+  final String abi;
+  final String fileName;
+  final Uint8List bytes;
+  final String sha256;
+
+  const _PickedAbiApk({
+    required this.abi,
+    required this.fileName,
+    required this.bytes,
+    required this.sha256,
+  });
+}
+
 class _AppReleaseManagementScreenState
     extends ConsumerState<AppReleaseManagementScreen> {
   final _versionCtrl = TextEditingController();
@@ -76,10 +90,7 @@ class _AppReleaseManagementScreenState
   static const MethodChannel _updaterChannel =
       MethodChannel('com.izyheat.salesapp/app_updater');
 
-  Uint8List? _apkBytesData;
-  String? _selectedApkName;
-  int _apkBytes = 0;
-  String _apkSha256 = '';
+  final Map<String, _PickedAbiApk> _selectedAbiApks = {};
   bool _autoDetectedFromApk = false;
   bool? _apkPackageMatch;
   bool? _apkSignaturesCompatible;
@@ -95,6 +106,23 @@ class _AppReleaseManagementScreenState
     super.dispose();
   }
 
+  String _detectAbiFromFilename(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('arm64-v8a') || lower.contains('arm64')) {
+      return 'arm64-v8a';
+    }
+    if (lower.contains('armeabi-v7a') || lower.contains('armeabi')) {
+      return 'armeabi-v7a';
+    }
+    if (lower.contains('x86_64')) {
+      return 'x86_64';
+    }
+    if (lower.contains('x86')) {
+      return 'x86';
+    }
+    return 'universal';
+  }
+
   Future<void> _pickApk() async {
     final res = await FilePicker.pickFiles(
       type: FileType.custom,
@@ -102,63 +130,70 @@ class _AppReleaseManagementScreenState
     );
     if (res.isEmpty) return;
 
-    final picked = res.first;
-    final data = await picked.readAsBytes();
-    if (data.isEmpty) {
-      _showSnack('Could not read APK bytes. Please try again.', isError: true);
-      return;
-    }
-
-    final bytes = data.length;
-    final digest = sha256.convert(data).toString();
-
+    final Map<String, _PickedAbiApk> newlyPicked = {};
     String detectedVersion = '';
     int? detectedBuild;
     bool? pkgMatch;
     bool? sigCompat;
     bool autoDetected = false;
 
-    if (!kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android &&
-        picked.path != null) {
-      try {
-        final info = await _updaterChannel.invokeMapMethod<String, dynamic>(
-          'verifyApk',
-          {'filePath': picked.path},
-        );
-        if (info != null) {
-          detectedVersion = info['versionName']?.toString() ?? '';
-          detectedBuild = (info['versionCode'] as num?)?.toInt();
-          pkgMatch = info['packageMatch'] == true;
-          sigCompat = info['signaturesCompatible'] == true;
-          if (detectedVersion.isNotEmpty &&
-              detectedBuild != null &&
-              detectedBuild > 0) {
-            autoDetected = true;
+    for (final picked in res) {
+      final data = await picked.readAsBytes();
+      if (data.isEmpty) continue;
+
+      final abi = _detectAbiFromFilename(picked.name);
+      final digest = sha256.convert(data).toString();
+      newlyPicked[abi] = _PickedAbiApk(
+        abi: abi,
+        fileName: picked.name,
+        bytes: data,
+        sha256: digest,
+      );
+
+      if (!autoDetected &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          picked.path != null) {
+        try {
+          final info = await _updaterChannel.invokeMapMethod<String, dynamic>(
+            'verifyApk',
+            {'filePath': picked.path},
+          );
+          if (info != null) {
+            detectedVersion = info['versionName']?.toString() ?? '';
+            detectedBuild = (info['versionCode'] as num?)?.toInt();
+            pkgMatch = info['packageMatch'] == true;
+            sigCompat = info['signaturesCompatible'] == true;
+            if (detectedVersion.isNotEmpty &&
+                detectedBuild != null &&
+                detectedBuild > 0) {
+              autoDetected = true;
+            }
           }
+        } catch (_) {}
+      }
+
+      if (!autoDetected && _versionCtrl.text.trim().isEmpty) {
+        final verMatch =
+            RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(picked.name);
+        if (verMatch != null) {
+          _versionCtrl.text = verMatch.group(1) ?? '';
         }
-      } catch (_) {}
+      }
     }
 
-    // Fallback on Web/Desktop: pre-fill version name from filename if present (e.g. _v1.6.9)
-    if (!autoDetected) {
-      final verMatch =
-          RegExp(r'v?(\d+\.\d+\.\d+)').firstMatch(picked.name);
-      if (verMatch != null && _versionCtrl.text.trim().isEmpty) {
-        _versionCtrl.text = verMatch.group(1) ?? '';
-      }
+    if (newlyPicked.isEmpty) {
+      _showSnack('Could not read APK bytes. Please try again.', isError: true);
+      return;
     }
 
     if (!mounted) return;
     setState(() {
-      _apkBytesData = data;
-      _selectedApkName = picked.name;
-      _apkBytes = bytes;
-      _apkSha256 = digest;
-      _autoDetectedFromApk = autoDetected;
-      _apkPackageMatch = pkgMatch;
-      _apkSignaturesCompatible = sigCompat;
+      _selectedAbiApks.addAll(newlyPicked);
       if (autoDetected) {
+        _autoDetectedFromApk = true;
+        _apkPackageMatch = pkgMatch;
+        _apkSignaturesCompatible = sigCompat;
         _versionCtrl.text = detectedVersion;
         _buildCtrl.text = detectedBuild.toString();
         _minBuildCtrl.text =
@@ -178,8 +213,8 @@ class _AppReleaseManagementScreenState
       _showSnack('Enter a valid version name and build number.', isError: true);
       return;
     }
-    if (_apkBytesData == null || _apkSha256.isEmpty) {
-      _showSnack('Select a signed release APK first.', isError: true);
+    if (_selectedAbiApks.isEmpty) {
+      _showSnack('Select at least one signed release APK first.', isError: true);
       return;
     }
 
@@ -189,17 +224,36 @@ class _AppReleaseManagementScreenState
     setState(() => _isUploading = true);
     try {
       final supabase = ref.read(supabaseClientProvider);
-      // Store only the latest APK per channel (overwrite canonical latest.apk)
-      final storagePath = 'android/$_channel/latest.apk';
+      final Map<String, Map<String, dynamic>> abiVariants = {};
 
-      await supabase.storage.from('app-releases').uploadBinary(
-            storagePath,
-            _apkBytesData!,
-            fileOptions: const FileOptions(
-              upsert: true,
-              contentType: 'application/vnd.android.package-archive',
-            ),
-          );
+      for (final entry in _selectedAbiApks.entries) {
+        final abi = entry.key;
+        final apk = entry.value;
+        final path = 'android/$_channel/latest-$abi.apk';
+
+        await supabase.storage.from('app-releases').uploadBinary(
+              path,
+              apk.bytes,
+              fileOptions: const FileOptions(
+                upsert: true,
+                contentType: 'application/vnd.android.package-archive',
+              ),
+            );
+
+        abiVariants[abi] = {
+          'apk_storage_path': path,
+          'apk_size_bytes': apk.bytes.length,
+          'sha256': apk.sha256,
+        };
+      }
+
+      // Default top-level fallback (arm64-v8a or universal or first uploaded)
+      final defaultKey = abiVariants.containsKey('arm64-v8a')
+          ? 'arm64-v8a'
+          : (abiVariants.containsKey('universal')
+              ? 'universal'
+              : abiVariants.keys.first);
+      final defaultVariant = abiVariants[defaultKey]!;
 
       final userId = supabase.auth.currentUser?.id;
       final inserted = await supabase
@@ -214,9 +268,10 @@ class _AppReleaseManagementScreenState
               'release_title':
                   title.isEmpty ? 'SalesApp $versionName' : title,
               'release_notes': notes,
-              'apk_storage_path': storagePath,
-              'apk_size_bytes': _apkBytes,
-              'sha256': _apkSha256,
+              'apk_storage_path': defaultVariant['apk_storage_path'],
+              'apk_size_bytes': defaultVariant['apk_size_bytes'],
+              'sha256': defaultVariant['sha256'],
+              'abi_variants': abiVariants,
               'is_mandatory': _isMandatory,
               'send_push_notification': _sendPush,
               'status': 'draft',
@@ -442,11 +497,29 @@ class _AppReleaseManagementScreenState
                   onPressed: _isUploading ? null : _pickApk,
                   icon: const Icon(Icons.android),
                   label: Text(
-                    _apkBytesData == null
-                        ? 'Select Signed APK'
-                        : '${_selectedApkName ?? 'release.apk'} (${(_apkBytes / (1024 * 1024)).toStringAsFixed(1)} MB)',
+                    _selectedAbiApks.isEmpty
+                        ? 'Select Split-per-ABI or Universal APK(s)'
+                        : 'Add / Replace APK(s) (${_selectedAbiApks.length} selected)',
                   ),
                 ),
+                if (_selectedAbiApks.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _selectedAbiApks.entries.map((entry) {
+                      final mb = (entry.value.bytes.length / (1024 * 1024))
+                          .toStringAsFixed(1);
+                      return InputChip(
+                        label: Text('${entry.key} ($mb MB)'),
+                        onDeleted: _isUploading
+                            ? null
+                            : () => setState(
+                                () => _selectedAbiApks.remove(entry.key)),
+                      );
+                    }).toList(),
+                  ),
+                ],
                 if (_autoDetectedFromApk) ...[
                   const SizedBox(height: 10),
                   Container(
@@ -483,7 +556,7 @@ class _AppReleaseManagementScreenState
                       ],
                     ),
                   ),
-                ] else if (_apkBytesData != null) ...[
+                ] else if (_selectedAbiApks.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -510,16 +583,6 @@ class _AppReleaseManagementScreenState
                         ),
                       ),
                     ],
-                  ),
-                ],
-                if (_apkSha256.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'SHA-256: $_apkSha256',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.textSecondary,
-                    ),
                   ),
                 ],
                 const SizedBox(height: 12),

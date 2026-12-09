@@ -88,7 +88,8 @@ class MainActivity : FlutterActivity() {
                             mapOf(
                                 "versionCode" to versionCode,
                                 "versionName" to (info.versionName ?: ""),
-                                "lastUpdateTime" to info.lastUpdateTime
+                                "lastUpdateTime" to info.lastUpdateTime,
+                                "supportedAbis" to Build.SUPPORTED_ABIS.toList()
                             )
                         )
                     } catch (e: Exception) {

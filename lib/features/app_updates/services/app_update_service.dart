@@ -35,6 +35,7 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
 
   bool _isChecking = false;
   http.Client? _downloadClient;
+  List<String> _supportedAbis = const [];
 
   @override
   AppUpdateState build() {
@@ -156,6 +157,10 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       final info =
           await _updaterChannel.invokeMapMethod<String, dynamic>('getInstalledAppInfo');
       installedAtMs = (info?['lastUpdateTime'] as num?)?.toInt();
+      final rawAbis = info?['supportedAbis'];
+      if (rawAbis is List) {
+        _supportedAbis = rawAbis.map((e) => e.toString()).toList();
+      }
     } catch (_) {}
 
     final isMandatoryPolicy =
@@ -291,13 +296,17 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
     final policy = state.policy;
     if (policy == null) return;
 
-    final isMandatory = state.installedBuild < policy.minSupportedBuild;
+    final isMandatory = state.installedBuild < policy.minSupportedBuild ||
+        policy.minSupportedBuild >= policy.latestBuildNumber;
+    final resolvedVariant = policy.resolveVariant(_supportedAbis);
 
     state = state.copyWith(
       status: UpdateGateStatus.downloading,
       downloadProgress: 0.0,
       downloadedBytes: 0,
-      totalBytes: policy.apkSizeBytes,
+      totalBytes: resolvedVariant.apkSizeBytes > 0
+          ? resolvedVariant.apkSizeBytes
+          : policy.apkSizeBytes,
       isMandatoryFlow: isMandatory,
       clearError: true,
     );
@@ -309,8 +318,20 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
     );
 
     try {
-      final downloadUrl = await _getSignedDownloadUrl(policy);
-      final apkFile = await _downloadApk(downloadUrl, policy);
+      final downloadInfo = await _getSignedDownloadInfo(policy);
+      final downloadUrl = downloadInfo.url;
+      final expectedSha256 = downloadInfo.sha256.isNotEmpty
+          ? downloadInfo.sha256
+          : resolvedVariant.sha256;
+      final expectedTotalBytes = downloadInfo.sizeBytes > 0
+          ? downloadInfo.sizeBytes
+          : resolvedVariant.apkSizeBytes;
+
+      final apkFile = await _downloadApk(
+        downloadUrl,
+        policy,
+        expectedTotalBytes: expectedTotalBytes,
+      );
 
       state = state.copyWith(
         status: UpdateGateStatus.verifying,
@@ -320,14 +341,14 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
 
       // 1. Verify SHA-256 checksum
       final actualSha = await _computeFileSha256(apkFile);
-      if (policy.sha256.isNotEmpty &&
-          actualSha.toLowerCase() != policy.sha256.toLowerCase()) {
+      if (expectedSha256.isNotEmpty &&
+          actualSha.toLowerCase() != expectedSha256.toLowerCase()) {
         await apkFile.delete().catchError((_) => apkFile);
         _recordEvent(
           policy: policy,
           installedBuild: state.installedBuild,
           eventType: 'hash_mismatch',
-          errorMessage: 'Expected ${policy.sha256}, got $actualSha',
+          errorMessage: 'Expected $expectedSha256, got $actualSha',
         );
         state = state.copyWith(
           status: UpdateGateStatus.failed,
@@ -491,7 +512,8 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
     await checkForUpdate();
   }
 
-  Future<String> _getSignedDownloadUrl(AppVersionPolicy policy) async {
+  Future<({String url, String sha256, int sizeBytes})> _getSignedDownloadInfo(
+      AppVersionPolicy policy) async {
     final supabase = ref.read(supabaseClientProvider);
     final res = await supabase.functions
         .invoke(
@@ -500,18 +522,30 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
             'platform': policy.platform,
             'channel': policy.releaseChannel,
             'include_download_url': true,
+            if (_supportedAbis.isNotEmpty) 'supported_abis': _supportedAbis,
           },
         )
         .timeout(const Duration(seconds: 12));
 
     final data = res.data;
     if (data is Map && data['download_url'] is String) {
-      return data['download_url'] as String;
+      final variant = data['resolved_variant'] is Map
+          ? Map<String, dynamic>.from(data['resolved_variant'] as Map)
+          : const <String, dynamic>{};
+      return (
+        url: data['download_url'] as String,
+        sha256: variant['sha256']?.toString() ?? policy.sha256,
+        sizeBytes: (variant['apk_size_bytes'] as num?)?.toInt() ?? policy.apkSizeBytes,
+      );
     }
     throw Exception('Server did not return an APK download URL.');
   }
 
-  Future<File> _downloadApk(String url, AppVersionPolicy policy) async {
+  Future<File> _downloadApk(
+    String url,
+    AppVersionPolicy policy, {
+    int expectedTotalBytes = 0,
+  }) async {
     final dir = await _getApkDirectory();
     await _cleanupCachedApks();
 
@@ -535,7 +569,8 @@ class AppUpdateNotifier extends Notifier<AppUpdateState> {
       throw HttpException('Download failed with HTTP ${response.statusCode}');
     }
 
-    final total = response.contentLength ?? policy.apkSizeBytes;
+    final total = response.contentLength ??
+        (expectedTotalBytes > 0 ? expectedTotalBytes : policy.apkSizeBytes);
     int received = 0;
     final sink = tempFile.openWrite();
 

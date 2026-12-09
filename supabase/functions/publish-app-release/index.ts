@@ -147,9 +147,9 @@ async function cleanupOldApks(
   supabase: any,
   platform: string,
   channel: string,
-  keepPath: string
+  keepPaths: string[]
 ): Promise<number> {
-  // Keep only the latest APK in Supabase Storage per platform/channel
+  // Keep only the latest APK(s) (per-ABI or universal) in Supabase Storage per platform/channel
   const prefix = `${platform}/${channel}`;
   const { data: files, error } = await supabase.storage
     .from("app-releases")
@@ -157,11 +157,12 @@ async function cleanupOldApks(
 
   if (error || !files) return 0;
 
+  const keepSet = new Set(keepPaths.filter(Boolean));
   const toRemove: string[] = [];
   for (const item of files) {
     if (!item.name) continue;
     const fullPath = `${prefix}/${item.name}`;
-    if (fullPath !== keepPath && item.id) {
+    if (!keepSet.has(fullPath) && item.id) {
       toRemove.push(fullPath);
     }
   }
@@ -265,6 +266,7 @@ serve(async (req) => {
           apk_storage_path,
           apk_size_bytes,
           sha256,
+          abi_variants = {},
           is_mandatory = true,
           send_push_notification = true,
         } = body;
@@ -294,6 +296,7 @@ serve(async (req) => {
               apk_storage_path,
               apk_size_bytes,
               sha256,
+              abi_variants,
               is_mandatory,
               send_push_notification,
               status: "draft",
@@ -313,18 +316,30 @@ serve(async (req) => {
         release = inserted;
       }
 
-      // Verify APK exists in private app-releases bucket before publishing
-      const folder = release.apk_storage_path.split("/").slice(0, -1).join("/");
-      const fileName = release.apk_storage_path.split("/").pop();
-      const { data: listed, error: listErr } = await supabase.storage
-        .from("app-releases")
-        .list(folder, { search: fileName });
+      // Collect all APK paths (default + any per-ABI variants)
+      const keepPaths: string[] = [release.apk_storage_path];
+      if (release.abi_variants && typeof release.abi_variants === "object") {
+        for (const variant of Object.values(release.abi_variants as Record<string, any>)) {
+          if (variant?.apk_storage_path && !keepPaths.includes(variant.apk_storage_path)) {
+            keepPaths.push(String(variant.apk_storage_path));
+          }
+        }
+      }
 
-      if (listErr || !listed || !listed.some((f: any) => f.name === fileName)) {
-        return new Response(
-          JSON.stringify({ error: `APK not found in storage at ${release.apk_storage_path}` }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+      // Verify all APKs exist in private app-releases bucket before publishing
+      for (const path of keepPaths) {
+        const folder = path.split("/").slice(0, -1).join("/");
+        const fileName = path.split("/").pop();
+        const { data: listed, error: listErr } = await supabase.storage
+          .from("app-releases")
+          .list(folder, { search: fileName });
+
+        if (listErr || !listed || !listed.some((f: any) => f.name === fileName)) {
+          return new Response(
+            JSON.stringify({ error: `APK not found in storage at ${path}` }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
       }
 
       const nowIso = new Date().toISOString();
@@ -360,6 +375,7 @@ serve(async (req) => {
             apk_storage_path: release.apk_storage_path,
             apk_size_bytes: release.apk_size_bytes,
             sha256: release.sha256,
+            abi_variants: release.abi_variants || {},
             release_title: release.release_title,
             release_notes: release.release_notes,
             updated_by: actorId,
@@ -375,12 +391,12 @@ serve(async (req) => {
         );
       }
 
-      // Clean up any older APKs in this channel so Supabase only stores the latest APK
+      // Clean up any older APKs in this channel so Supabase only stores the latest APK(s)
       const removedCount = await cleanupOldApks(
         supabase,
         release.platform,
         release.release_channel,
-        release.apk_storage_path
+        keepPaths
       );
 
       await supabase.from("release_audit_logs").insert({
