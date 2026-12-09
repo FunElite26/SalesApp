@@ -155,6 +155,7 @@ class AppRoutes {
   static const String manageBoqItems = '/boq/manage-items';
   static const String dailyTasks = '/daily-tasks';
   static const String adminConfiguration = '/admin/configuration';
+  static const String appReleases = '/admin/app-releases';
   static const String heatPumpQuotationHub = '/heat-pump-quotations';
   static const String heatPumpQuotationCreate = '/heat-pump-quotations/new';
   static const String nocHub = '/qg/noc';
@@ -589,6 +590,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.adminConfiguration,
             builder: (context, state) =>
                 const AdminPanelScreen(initialIndex: 8),
+          ),
+          GoRoute(
+            path: AppRoutes.appReleases,
+            builder: (context, state) =>
+                const AdminPanelScreen(initialIndex: 9),
           ),
           GoRoute(
             path: AppRoutes.projectManager,

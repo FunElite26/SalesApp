@@ -16,6 +16,7 @@ import 'noc_certificate_settings_screen.dart';
 import 'company_helpline_screen.dart';
 import 'amc_management_screen.dart';
 import 'admin_configuration_screen.dart';
+import '../../app_updates/screens/app_release_management_screen.dart';
 
 class AdminPanelScreen extends ConsumerWidget {
   final int initialIndex;
@@ -79,8 +80,8 @@ class AdminPanelScreen extends ConsumerWidget {
     }
 
     return DefaultTabController(
-      length: 9,
-      initialIndex: initialIndex.clamp(0, 8),
+      length: 10,
+      initialIndex: initialIndex.clamp(0, 9),
       child: Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
@@ -122,6 +123,7 @@ class AdminPanelScreen extends ConsumerWidget {
                   Tab(text: 'Company Helpline', icon: Icon(Icons.support_agent_outlined)),
                   Tab(text: 'AMC Management', icon: Icon(Icons.verified_user_outlined)),
                   Tab(text: 'Configuration', icon: Icon(Icons.settings_suggest_outlined)),
+                  Tab(text: 'App Releases', icon: Icon(Icons.system_update_outlined)),
                 ],
               ),
             ),
@@ -138,6 +140,7 @@ class AdminPanelScreen extends ConsumerWidget {
             CompanyHelplineScreen(isEmbedded: true),
             AmcManagementScreen(isEmbedded: true),
             AdminConfigurationScreen(isEmbedded: true),
+            AppReleaseManagementScreen(isEmbedded: true),
           ],
         ),
       ),

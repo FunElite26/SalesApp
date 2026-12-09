@@ -1,0 +1,649 @@
+// lib/features/app_updates/screens/app_release_management_screen.dart
+
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/models/user_role.dart';
+import '../../../core/providers/supabase_provider.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../models/app_update_models.dart';
+
+final releasePoliciesProvider =
+    FutureProvider.autoDispose<List<AppVersionPolicy>>((ref) async {
+  final supabase = ref.watch(supabaseClientProvider);
+  final rows = await supabase
+      .from('app_version_policy')
+      .select()
+      .eq('platform', 'android')
+      .order('release_channel');
+  return (rows as List)
+      .map((e) => AppVersionPolicy.fromJson(Map<String, dynamic>.from(e)))
+      .toList();
+});
+
+final releaseHistoryProvider =
+    FutureProvider.autoDispose<List<AppReleaseRecord>>((ref) async {
+  final supabase = ref.watch(supabaseClientProvider);
+  final rows = await supabase
+      .from('app_releases')
+      .select()
+      .eq('platform', 'android')
+      .order('build_number', ascending: false)
+      .limit(20);
+  return (rows as List)
+      .map((e) => AppReleaseRecord.fromJson(Map<String, dynamic>.from(e)))
+      .toList();
+});
+
+final releaseAuditLogsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final supabase = ref.watch(supabaseClientProvider);
+  final rows = await supabase
+      .from('release_audit_logs')
+      .select()
+      .order('created_at', ascending: false)
+      .limit(20);
+  return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+});
+
+class AppReleaseManagementScreen extends ConsumerStatefulWidget {
+  final bool isEmbedded;
+  const AppReleaseManagementScreen({super.key, this.isEmbedded = false});
+
+  @override
+  ConsumerState<AppReleaseManagementScreen> createState() =>
+      _AppReleaseManagementScreenState();
+}
+
+class _AppReleaseManagementScreenState
+    extends ConsumerState<AppReleaseManagementScreen> {
+  final _versionCtrl = TextEditingController();
+  final _buildCtrl = TextEditingController();
+  final _minBuildCtrl = TextEditingController();
+  final _titleCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+
+  String _channel = 'production';
+  bool _isMandatory = true;
+  bool _sendPush = true;
+
+  File? _selectedApk;
+  int _apkBytes = 0;
+  String _apkSha256 = '';
+  bool _isUploading = false;
+
+  @override
+  void dispose() {
+    _versionCtrl.dispose();
+    _buildCtrl.dispose();
+    _minBuildCtrl.dispose();
+    _titleCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickApk() async {
+    final res = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['apk'],
+    );
+    if (res.isEmpty || res.first.path == null) return;
+
+    final file = File(res.first.path!);
+    final bytes = await file.length();
+    final digest = await sha256.bind(file.openRead()).first;
+
+    if (!mounted) return;
+    setState(() {
+      _selectedApk = file;
+      _apkBytes = bytes;
+      _apkSha256 = digest.toString();
+    });
+  }
+
+  Future<void> _createAndPublish({required bool publishImmediately}) async {
+    final versionName = _versionCtrl.text.trim();
+    final buildNum = int.tryParse(_buildCtrl.text.trim());
+    final minBuildInput = int.tryParse(_minBuildCtrl.text.trim());
+    final title = _titleCtrl.text.trim();
+    final notes = _notesCtrl.text.trim();
+
+    if (versionName.isEmpty || buildNum == null || buildNum <= 0) {
+      _showSnack('Enter a valid version name and build number.', isError: true);
+      return;
+    }
+    if (_selectedApk == null || _apkSha256.isEmpty) {
+      _showSnack('Select a signed release APK first.', isError: true);
+      return;
+    }
+
+    final minBuild =
+        _isMandatory ? (minBuildInput ?? buildNum) : (minBuildInput ?? 1);
+
+    setState(() => _isUploading = true);
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      // Store only the latest APK per channel (overwrite canonical latest.apk)
+      final storagePath = 'android/$_channel/latest.apk';
+
+      await supabase.storage.from('app-releases').upload(
+            storagePath,
+            _selectedApk!,
+            fileOptions: const FileOptions(
+              upsert: true,
+              contentType: 'application/vnd.android.package-archive',
+            ),
+          );
+
+      final userId = supabase.auth.currentUser?.id;
+      final inserted = await supabase
+          .from('app_releases')
+          .upsert(
+            {
+              'platform': 'android',
+              'release_channel': _channel,
+              'version_name': versionName,
+              'build_number': buildNum,
+              'min_supported_build': minBuild,
+              'release_title':
+                  title.isEmpty ? 'SalesApp $versionName' : title,
+              'release_notes': notes,
+              'apk_storage_path': storagePath,
+              'apk_size_bytes': _apkBytes,
+              'sha256': _apkSha256,
+              'is_mandatory': _isMandatory,
+              'send_push_notification': _sendPush,
+              'status': 'draft',
+              if (userId != null) 'created_by': userId,
+            },
+            onConflict: 'platform,release_channel,build_number',
+          )
+          .select('id')
+          .single();
+
+      final releaseId = inserted['id'].toString();
+
+      if (publishImmediately) {
+        await supabase.functions.invoke(
+          'publish-app-release',
+          body: {'action': 'publish', 'release_id': releaseId},
+        );
+        _showSnack('Release $versionName ($buildNum) published!');
+      } else {
+        _showSnack('Draft release $versionName ($buildNum) saved.');
+      }
+
+      _refreshAll();
+    } catch (e) {
+      _showSnack('Release operation failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  Future<void> _publishExistingDraft(String releaseId) async {
+    setState(() => _isUploading = true);
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      await supabase.functions.invoke(
+        'publish-app-release',
+        body: {'action': 'publish', 'release_id': releaseId},
+      );
+      _showSnack('Release published and policy updated.');
+      _refreshAll();
+    } catch (e) {
+      _showSnack('Publish failed: $e', isError: true);
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
+  }
+
+  Future<void> _showEmergencyPolicyDialog(AppVersionPolicy policy) async {
+    final ctrl =
+        TextEditingController(text: policy.minSupportedBuild.toString());
+    final reasonCtrl = TextEditingController();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Adjust ${policy.releaseChannel} Min Build'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Latest build: ${policy.latestBuildNumber}. Lowering min supported build unblocks older devices.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Minimum Supported Build',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Reason (Audit Log)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Update Policy'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+    final newMin = int.tryParse(ctrl.text.trim());
+    if (newMin == null || newMin < 1) {
+      _showSnack('Invalid build number', isError: true);
+      return;
+    }
+
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      await supabase.functions.invoke(
+        'publish-app-release',
+        body: {
+          'action': 'update_policy',
+          'platform': policy.platform,
+          'release_channel': policy.releaseChannel,
+          'min_supported_build': newMin,
+          'reason': reasonCtrl.text.trim().isEmpty
+              ? 'Admin emergency policy update'
+              : reasonCtrl.text.trim(),
+        },
+      );
+      _showSnack('Minimum supported build updated to $newMin.');
+      _refreshAll();
+    } catch (e) {
+      _showSnack('Policy update failed: $e', isError: true);
+    }
+  }
+
+  void _refreshAll() {
+    ref.invalidate(releasePoliciesProvider);
+    ref.invalidate(releaseHistoryProvider);
+    ref.invalidate(releaseAuditLogsProvider);
+  }
+
+  void _showSnack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? AppColors.error : AppColors.success,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final profile = ref.watch(currentProfileProvider);
+    final isAdmin = profile?.primaryRole == UserRole.admin ||
+        (profile?.roles.contains(UserRole.admin) ?? false);
+
+    if (!isAdmin) {
+      return const Center(
+        child: Text(
+          'Access restricted to Release Administrators.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+      );
+    }
+
+    final policiesAsync = ref.watch(releasePoliciesProvider);
+    final historyAsync = ref.watch(releaseHistoryProvider);
+    final auditAsync = ref.watch(releaseAuditLogsProvider);
+
+    final body = RefreshIndicator(
+      onRefresh: () async => _refreshAll(),
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          // Active Policies
+          _SectionCard(
+            title: 'Active Version Policies',
+            icon: Icons.verified_user_outlined,
+            child: policiesAsync.when(
+              data: (policies) {
+                if (policies.isEmpty) {
+                  return const Text(
+                    'No active release policy published yet.',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  );
+                }
+                return Column(
+                  children: policies.map((p) {
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${p.releaseChannel.toUpperCase()} • v${p.latestVersionName} (Build ${p.latestBuildNumber})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        'Min Supported Build: ${p.minSupportedBuild} • ${p.formattedSize}',
+                      ),
+                      trailing: OutlinedButton(
+                        onPressed: () => _showEmergencyPolicyDialog(p),
+                        child: const Text('Adjust Min'),
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Text('Error: $e'),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Upload & Publish New Release
+          _SectionCard(
+            title: 'Publish New Release (Latest APK Only)',
+            icon: Icons.cloud_upload_outlined,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _channel,
+                        decoration: const InputDecoration(
+                          labelText: 'Channel',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                              value: 'production', child: Text('Production')),
+                          DropdownMenuItem(
+                              value: 'testing', child: Text('Testing')),
+                        ],
+                        onChanged: (v) =>
+                            setState(() => _channel = v ?? 'production'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _versionCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Version Name',
+                          hintText: '2.1.0',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _buildCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Build Number',
+                          hintText: '21',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextField(
+                        controller: _minBuildCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Min Supported Build',
+                          hintText: '21',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Release Title',
+                    hintText: 'Performance & Bug Fix Update',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _notesCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Release Notes',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Mandatory Update'),
+                  subtitle: const Text(
+                    'Blocks app usage until user installs this build',
+                  ),
+                  value: _isMandatory,
+                  onChanged: (v) => setState(() => _isMandatory = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Send FCM Push Notification'),
+                  value: _sendPush,
+                  onChanged: (v) => setState(() => _sendPush = v),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _isUploading ? null : _pickApk,
+                  icon: const Icon(Icons.android),
+                  label: Text(
+                    _selectedApk == null
+                        ? 'Select Signed APK'
+                        : '${_selectedApk!.uri.pathSegments.last} (${(_apkBytes / (1024 * 1024)).toStringAsFixed(1)} MB)',
+                  ),
+                ),
+                if (_apkSha256.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'SHA-256: $_apkSha256',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _isUploading
+                            ? null
+                            : () => _createAndPublish(publishImmediately: false),
+                        child: const Text('Save Draft'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _isUploading
+                            ? null
+                            : () => _createAndPublish(publishImmediately: true),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: _isUploading
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Upload & Publish'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Release History
+          _SectionCard(
+            title: 'Release History',
+            icon: Icons.history,
+            child: historyAsync.when(
+              data: (releases) {
+                if (releases.isEmpty) {
+                  return const Text('No releases recorded yet.');
+                }
+                final df = DateFormat('dd MMM yyyy, hh:mm a');
+                return Column(
+                  children: releases.map((r) {
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        'v${r.versionName} (Build ${r.buildNumber}) • ${r.releaseChannel}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        '${r.status.toUpperCase()} • Min Build ${r.minSupportedBuild} • ${df.format(r.publishedAt ?? r.createdAt)}',
+                      ),
+                      trailing: r.status == 'draft'
+                          ? TextButton(
+                              onPressed: () => _publishExistingDraft(r.id),
+                              child: const Text('Publish'),
+                            )
+                          : null,
+                    );
+                  }).toList(),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Text('Error: $e'),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Audit Logs
+          _SectionCard(
+            title: 'Release Audit Logs',
+            icon: Icons.receipt_long_outlined,
+            child: auditAsync.when(
+              data: (logs) {
+                if (logs.isEmpty) {
+                  return const Text('No audit logs yet.');
+                }
+                final df = DateFormat('dd MMM yyyy, hh:mm a');
+                return Column(
+                  children: logs.map((l) {
+                    final dt = DateTime.tryParse(l['created_at']?.toString() ?? '');
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        l['action']?.toString().toUpperCase() ?? '',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${l['details'] ?? ''}\n${dt != null ? df.format(dt) : ''}',
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Text('Error: $e'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (widget.isEmbedded) return body;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(title: const Text('App Release Management')),
+      body: body,
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Widget child;
+
+  const _SectionCard({
+    required this.title,
+    required this.icon,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: AppColors.primary, size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}

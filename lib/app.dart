@@ -18,16 +18,49 @@ import 'core/models/profile.dart';
 import 'features/quotation_generator/data/catalog_repository.dart';
 import 'features/quotation_generator/providers/quotation_generator_providers.dart';
 import 'features/crm/providers/crm_providers.dart';
+import 'features/app_updates/screens/mandatory_update_screen.dart';
+import 'features/app_updates/services/app_update_service.dart';
 
-class IzyheatApp extends ConsumerWidget {
+class IzyheatApp extends ConsumerStatefulWidget {
   const IzyheatApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<IzyheatApp> createState() => _IzyheatAppState();
+}
+
+class _IzyheatAppState extends ConsumerState<IzyheatApp>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.onAppUpdateNotification = () {
+      ref.read(appUpdateProvider.notifier).checkForUpdate(force: true);
+    };
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    NotificationService.onAppUpdateNotification = null;
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(appUpdateProvider.notifier).onAppResumed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     // Keep app-wide dynamic live updates active across all screens and roles
     ref.watch(realtimeSubscriptionProvider);
     // Manage device push notification registration when user is logged in
     ref.watch(fcmTokenLifecycleProvider);
+    // Watch app update state for mandatory gating & optional banner
+    final updateState = ref.watch(appUpdateProvider);
 
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(appThemeModeProvider);
@@ -38,6 +71,7 @@ class IzyheatApp extends ConsumerWidget {
     ref.listen<bool>(isOnlineProvider, (previous, next) {
       if (next == true) {
         ref.read(offlineQueueProvider).processQueue(ref);
+        ref.read(appUpdateProvider.notifier).checkForUpdate();
       }
     });
 
@@ -76,9 +110,18 @@ class IzyheatApp extends ConsumerWidget {
         return ValueListenableBuilder<bool>(
           valueListenable: GlobalClickGuard.isBusyNotifier,
           builder: (context, isBusy, _) {
+            if (updateState.isMandatoryBlocking) {
+              return const MandatoryUpdateScreen();
+            }
+
             return AbsorbPointer(
               absorbing: isBusy,
-              child: child ?? const SizedBox.shrink(),
+              child: Column(
+                children: [
+                  const OptionalUpdateBanner(),
+                  Expanded(child: child ?? const SizedBox.shrink()),
+                ],
+              ),
             );
           },
         );

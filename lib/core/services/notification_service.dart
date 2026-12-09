@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
+import 'package:flutter/foundation.dart' show kIsWeb, debugPrint, VoidCallback;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -34,6 +34,8 @@ class NotificationService {
 
   static StreamSubscription<String>? _tokenRefreshSubscription;
   static bool _isInitialized = false;
+  static VoidCallback? onAppUpdateNotification;
+  static const String kAppUpdateTopic = 'salesapp_android_production_updates';
 
   /// Initialize Firebase, FCM, and Local Notifications
   static Future<void> init() async {
@@ -97,6 +99,9 @@ class NotificationService {
       // 6. Handle foreground FCM messages
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         debugPrint('🔔 [FCM Foreground] Message received: ${message.notification?.title}');
+        if (message.data['type'] == 'app_update') {
+          onAppUpdateNotification?.call();
+        }
         final notification = message.notification;
         final title = notification?.title ?? message.data['title'] ?? 'IZYHEAT Update';
         final body = notification?.body ?? message.data['body'] ?? '';
@@ -109,6 +114,13 @@ class NotificationService {
           payload: payload,
         );
       });
+
+      // 6b. Subscribe Android devices to the app update topic
+      if (Platform.isAndroid) {
+        FirebaseMessaging.instance.subscribeToTopic(kAppUpdateTopic).catchError((e) {
+          debugPrint('⚠️ [FCM] Topic subscribe error: $e');
+        });
+      }
 
       // 7. Handle notification taps when app opened from background
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
@@ -190,6 +202,11 @@ class NotificationService {
 
   /// Parse payload and deep link using GoRouter
   static void handleNavigation(Map<String, dynamic> data) {
+    if (data['type'] == 'app_update') {
+      onAppUpdateNotification?.call();
+      return;
+    }
+
     final navContext = rootNavigatorKey.currentContext;
     if (navContext == null) {
       Future.delayed(const Duration(milliseconds: 400), () => handleNavigation(data));
