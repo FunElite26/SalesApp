@@ -143,7 +143,7 @@ class PipelineCard extends ConsumerWidget {
         profile?.primaryRole == UserRole.manager ||
         profile?.primaryRole == UserRole.salesHead ||
         profile?.primaryRole == UserRole.sales ||
-        roles.contains(UserRole.admin) ||
+        roles.any((r) => r.isAdminEquivalent) ||
         roles.contains(UserRole.manager) ||
         roles.contains(UserRole.salesHead) ||
         roles.contains(UserRole.sales);

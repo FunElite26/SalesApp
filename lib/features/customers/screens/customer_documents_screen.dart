@@ -276,7 +276,7 @@ class _CustomerDocumentsScreenState
     final profile = ref.watch(currentProfileProvider);
     final userRoles = profile?.roles ??
         (profile != null ? [profile.primaryRole] : <UserRole>[]);
-    final isAdmin = userRoles.contains(UserRole.admin);
+    final isAdmin = userRoles.any((r) => r.isAdminEquivalent);
     final isSalesHead = userRoles.contains(UserRole.salesHead);
     final isManager = userRoles.contains(UserRole.manager);
 

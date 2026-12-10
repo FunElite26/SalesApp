@@ -1037,9 +1037,9 @@ class _WorkProgressBoxState extends ConsumerState<WorkProgressBox> {
     final supabase = ref.read(supabaseClientProvider);
 
     final currentRoles = ref.read(currentProfileProvider)?.roles ?? [UserRole.customer];
-    final hasCommercial = currentRoles.contains(UserRole.admin) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.sales) || currentRoles.contains(UserRole.salesHead);
-    final hasTechnical = currentRoles.contains(UserRole.admin) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.boq) || currentRoles.contains(UserRole.serviceHead);
-    final hasProduction = currentRoles.contains(UserRole.admin) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.factory);
+    final hasCommercial = currentRoles.any((r) => r.isAdminEquivalent) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.sales) || currentRoles.contains(UserRole.salesHead);
+    final hasTechnical = currentRoles.any((r) => r.isAdminEquivalent) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.boq) || currentRoles.contains(UserRole.serviceHead);
+    final hasProduction = currentRoles.any((r) => r.isAdminEquivalent) || currentRoles.contains(UserRole.manager) || currentRoles.contains(UserRole.factory);
 
     String? variant;
     final availableCount = (hasCommercial ? 1 : 0) + (hasTechnical ? 1 : 0) + (hasProduction ? 1 : 0);

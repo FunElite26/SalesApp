@@ -290,8 +290,8 @@ class _CustomerSearchModalState extends ConsumerState<_CustomerSearchModal> {
                               style: TextStyle(
                                   color: pm.mutedForeground, fontSize: 13),
                             ),
-                            if (ref.read(currentProfileProvider)?.primaryRole == UserRole.admin ||
-                                (ref.read(currentProfileProvider)?.roles.contains(UserRole.admin) ?? false)) ...[
+                            if (ref.read(currentProfileProvider)?.primaryRole.isAdminEquivalent == true ||
+                                (ref.read(currentProfileProvider)?.roles.any((r) => r.isAdminEquivalent) ?? false)) ...[
                               const SizedBox(height: 12),
                               PmButton(
                                 size: PmButtonSize.sm,

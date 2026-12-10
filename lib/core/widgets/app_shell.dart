@@ -20,7 +20,6 @@ import '../../features/project_manager/providers/pm_providers.dart';
 import '../../features/assigned_work/presentation/widgets/today_tasks_dialog.dart';
 import '../../features/assigned_work/providers/assigned_work_providers.dart';
 import '../../features/assigned_work/models/assigned_work_item.dart';
-import '../../features/app_updates/widgets/app_version_footer.dart';
 import '../models/profile.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -307,21 +306,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                   widget.currentRoute != AppRoutes.inventory &&
                   !widget.currentRoute.startsWith('/crm');
 
-              final isDashboardRoute =
-                  AppRoutes.isDashboard(widget.currentRoute);
-
               if (isWide && profile.primaryRole != UserRole.customer) {
                 return Row(
                   children: [
                     _buildNavRail(context, profile.roles, unreadCount, isWide),
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Expanded(child: widget.child),
-                          if (isDashboardRoute) const AppVersionFooter(),
-                        ],
-                      ),
-                    ),
+                    Expanded(child: widget.child),
                   ],
                 );
               }
@@ -334,17 +323,6 @@ class _AppShellState extends ConsumerState<AppShell> {
                 final bottomInset = mq.viewPadding.bottom;
                 final topOfNavBar =
                     69.0 + (bottomInset > 0 ? bottomInset + 4 : 12);
-                if (isDashboardRoute) {
-                  return Column(
-                    children: [
-                      Expanded(child: widget.child),
-                      Padding(
-                        padding: EdgeInsets.only(bottom: topOfNavBar + 2),
-                        child: const AppVersionFooter(),
-                      ),
-                    ],
-                  );
-                }
                 return MediaQuery(
                   data: mq.copyWith(
                     padding: mq.padding.copyWith(
@@ -355,15 +333,6 @@ class _AppShellState extends ConsumerState<AppShell> {
                     ),
                   ),
                   child: widget.child,
-                );
-              }
-
-              if (isDashboardRoute) {
-                return Column(
-                  children: [
-                    Expanded(child: widget.child),
-                    const AppVersionFooter(),
-                  ],
                 );
               }
 

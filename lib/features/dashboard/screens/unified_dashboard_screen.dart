@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../core/models/customer.dart';
 import '../../../core/models/pipeline.dart';
 import '../../../core/models/user_role.dart';
+import '../../app_updates/widgets/app_version_footer.dart';
 import '../../../core/auth/role_access.dart';
 import '../../../core/providers/supabase_provider.dart';
 import '../../../core/router/app_router.dart';
@@ -31,7 +32,7 @@ final unifiedDashboardDataProvider =
   final userId = profile?.id;
   final roles = profile?.roles ?? [];
 
-  final isAdminOrManagerOrSalesHead = roles.contains(UserRole.admin) ||
+  final isAdminOrManagerOrSalesHead = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead);
   final isSales = roles.contains(UserRole.sales);
@@ -283,7 +284,7 @@ class UnifiedDashboardScreen extends ConsumerWidget {
         !hasOperations &&
         !hasSales &&
         !hasService &&
-        !roles.contains(UserRole.admin) &&
+        !roles.any((r) => r.isAdminEquivalent) &&
         !roles.contains(UserRole.manager);
     final bool hasDealsAccess = (hasOperations || hasSales) && !isPureAccounts;
 
@@ -619,6 +620,8 @@ class UnifiedDashboardScreen extends ConsumerWidget {
                       ),
                     ],
 
+                    const SizedBox(height: 16),
+                    const AppVersionFooter(),
                     const SizedBox(height: 110),
                   ],
                 ),
@@ -660,7 +663,7 @@ class UnifiedDashboardScreen extends ConsumerWidget {
             !hasOperations &&
             !hasSales &&
             !hasService &&
-            !roles.contains(UserRole.admin) &&
+            !roles.any((r) => r.isAdminEquivalent) &&
             !roles.contains(UserRole.manager);
 
         if (isAccountsOnly) {
@@ -966,7 +969,7 @@ class _UnifiedQuickActionsGrid extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final isAccountsOnly = roles.contains(UserRole.accounts) &&
-        !roles.contains(UserRole.admin) &&
+        !roles.any((r) => r.isAdminEquivalent) &&
         !roles.contains(UserRole.manager) &&
         !roles.contains(UserRole.salesHead) &&
         !roles.contains(UserRole.sales);
@@ -1047,7 +1050,7 @@ class _UnifiedQuickActionsGrid extends ConsumerWidget {
       final hasComplaints = roles.contains(UserRole.complaints) ||
           roles.contains(UserRole.serviceHead);
 
-      final bool isSalesOrAdminRole = roles.contains(UserRole.admin) ||
+      final bool isSalesOrAdminRole = roles.any((r) => r.isAdminEquivalent) ||
           roles.contains(UserRole.sales) ||
           roles.contains(UserRole.salesHead) ||
           roles.contains(UserRole.manager);

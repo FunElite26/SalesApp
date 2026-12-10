@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/models/user_role.dart';
+import '../../app_updates/widgets/app_version_footer.dart';
 import '../../../core/auth/role_access.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../pipelines/providers/pipelines_provider.dart';
@@ -303,7 +304,7 @@ class SalesDashboardScreen extends ConsumerWidget {
                         (profile?.primaryRole.isAdminEquivalent == true) ||
                             profile?.primaryRole == UserRole.manager ||
                             profile?.primaryRole == UserRole.salesHead ||
-                            roles.contains(UserRole.admin) ||
+                            roles.any((r) => r.isAdminEquivalent) ||
                             roles.contains(UserRole.salesHead);
 
                     final isSalesRole =
@@ -668,6 +669,8 @@ class SalesDashboardScreen extends ConsumerWidget {
                   ),
                   error: (e, _) => Center(child: Text('$e')),
                 ),
+                const SizedBox(height: 16),
+                const AppVersionFooter(),
                 const SizedBox(height: 110),
               ]),
             ),

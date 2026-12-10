@@ -14,6 +14,7 @@ import '../providers/customers_provider.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/providers/connectivity_provider.dart';
 import '../../../core/services/offline_queue_service.dart';
+import '../../../core/utils/global_click_guard.dart';
 
 class CreateCustomerScreen extends ConsumerStatefulWidget {
   const CreateCustomerScreen({super.key});
@@ -142,16 +143,19 @@ class _CreateCustomerScreenState extends ConsumerState<CreateCustomerScreen> {
   }
 
   Future<void> _save() async {
+    if (_isLoading || !GlobalClickGuard.canClick(cooldownMs: 800)) return;
     if (!_formKey.currentState!.validate()) return;
 
-    if (!_dedupeChecked) {
-      await _checkForDuplicates();
-      if (!_dedupeChecked) return; // User chose existing or went back
-    }
-
     setState(() => _isLoading = true);
+    GlobalClickGuard.setBusy(true);
 
     try {
+      if (!_dedupeChecked) {
+        GlobalClickGuard.setBusy(false);
+        await _checkForDuplicates();
+        if (!_dedupeChecked) return; // User chose existing or went back
+        GlobalClickGuard.setBusy(true);
+      }
       final supabase = ref.read(supabaseClientProvider);
       final userId = supabase.auth.currentUser!.id;
       final phone = _phoneController.text.trim();
@@ -386,6 +390,7 @@ class _CreateCustomerScreenState extends ConsumerState<CreateCustomerScreen> {
         );
       }
     } finally {
+      GlobalClickGuard.setBusy(false);
       if (mounted) setState(() => _isLoading = false);
     }
   }

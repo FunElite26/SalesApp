@@ -11,6 +11,7 @@ import '../../../core/models/customer.dart';
 import '../../../core/models/user_role.dart';
 import '../../../core/widgets/step_tracker.dart';
 import '../providers/customers_provider.dart';
+import '../../../core/utils/global_click_guard.dart';
 import '../../pipelines/providers/pipelines_provider.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/providers/supabase_provider.dart';
@@ -515,8 +516,10 @@ class CustomerDetailScreen extends ConsumerWidget {
                   product['category'] as String? ?? '',
                   style: const TextStyle(fontFamily: 'Inter', fontSize: 12),
                 ),
-                onTap: () async {
-                  Navigator.pop(ctx);
+                onTap: () => GlobalClickGuard.run(
+                  cooldownMs: 800,
+                  task: () async {
+                    Navigator.pop(ctx);
                   try {
                     // Show a loading indicator
                     showDialog(
@@ -616,7 +619,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                       );
                     }
                   }
-                },
+                }),
               );
             }),
             const SizedBox(height: 8),

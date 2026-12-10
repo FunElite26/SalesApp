@@ -9,6 +9,7 @@ import '../../../core/providers/supabase_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/router/app_router.dart';
 import '../../../core/services/excel_service.dart';
+import '../../../core/utils/global_click_guard.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../data/models/prospect_model.dart';
 import '../providers/crm_providers.dart';
@@ -756,10 +757,12 @@ class _AddProspectFormState extends ConsumerState<AddProspectForm> {
   }
 
   Future<void> _handleSave() async {
+    if (_isSaving || !GlobalClickGuard.canClick(cooldownMs: 800)) return;
     if (!_formKey.currentState!.validate()) return;
     if (_nameError != null || _phoneError != null) return;
 
     setState(() => _isSaving = true);
+    GlobalClickGuard.setBusy(true);
     try {
       final dup = await ref.read(prospectsProvider.notifier).checkDuplicate(
         name: _nameCtrl.text.trim(),
@@ -811,6 +814,7 @@ class _AddProspectFormState extends ConsumerState<AddProspectForm> {
         );
       }
     } finally {
+      GlobalClickGuard.setBusy(false);
       if (mounted) setState(() => _isSaving = false);
     }
   }
@@ -932,7 +936,7 @@ class _AddProspectFormState extends ConsumerState<AddProspectForm> {
                       },
                     ),
                   ),
-                  if (ref.watch(currentProfileProvider)?.primaryRole == UserRole.admin) ...[
+                  if (ref.watch(currentProfileProvider)?.primaryRole.isAdminEquivalent == true) ...[
                     const SizedBox(width: 8),
                     IconButton(
                       icon: const Icon(Icons.tune, color: AppColors.primary),

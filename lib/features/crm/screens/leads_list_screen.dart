@@ -12,6 +12,7 @@ import '../data/models/prospect_model.dart';
 import '../providers/crm_providers.dart';
 import '../../../core/models/user_role.dart';
 import '../../../core/providers/supabase_provider.dart';
+import '../../../core/utils/global_click_guard.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../widgets/product_combo_selector.dart';
 
@@ -906,6 +907,7 @@ class _AddDirectLeadFormState extends ConsumerState<AddDirectLeadForm> {
   }
 
   Future<void> _handleSave() async {
+    if (_isSaving || !GlobalClickGuard.canClick(cooldownMs: 800)) return;
     if (!_formKey.currentState!.validate()) return;
     if (_selectedProspect == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -922,6 +924,7 @@ class _AddDirectLeadFormState extends ConsumerState<AddDirectLeadForm> {
     }
 
     setState(() => _isSaving = true);
+    GlobalClickGuard.setBusy(true);
     try {
       final joinedProductName = _selectedProducts.map((p) => p.displayName).join(', ');
       final joinedCapacity = _selectedProducts
@@ -961,6 +964,7 @@ class _AddDirectLeadFormState extends ConsumerState<AddDirectLeadForm> {
         );
       }
     } finally {
+      GlobalClickGuard.setBusy(false);
       if (mounted) setState(() => _isSaving = false);
     }
   }

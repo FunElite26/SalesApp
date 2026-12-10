@@ -132,7 +132,7 @@ class PipelinesNotifier extends StateNotifier<AsyncValue<List<SalesPipeline>>> {
       final roles = (profile != null && profile.roles.isNotEmpty)
           ? profile.roles
           : (profile != null ? [profile.primaryRole] : <UserRole>[]);
-      final canViewAll = roles.contains(UserRole.admin) ||
+      final canViewAll = roles.any((r) => r.isAdminEquivalent) ||
           roles.contains(UserRole.manager) ||
           roles.contains(UserRole.salesHead);
 
@@ -249,7 +249,7 @@ final dealCountsProvider = FutureProvider<DealCounts>((ref) async {
   }
 
   final roles = profile.roles.isNotEmpty ? profile.roles : [profile.primaryRole];
-  final canViewAll = roles.contains(UserRole.admin) ||
+  final canViewAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead);
 
@@ -274,10 +274,18 @@ final dealCountsProvider = FutureProvider<DealCounts>((ref) async {
       try {
         final naRes = await supabase
             .from('quotations')
-            .select()
+            .select('pipeline_id, sales_pipelines!inner(id, status)')
             .eq('status', 'pending_approval')
-            .count(CountOption.exact);
-        needsAction = naRes.count;
+            .neq('sales_pipelines.status', 'cancelled')
+            .neq('sales_pipelines.status', 'completed');
+        final uniquePipelineIds = <String>{};
+        for (final row in (naRes as List)) {
+          final pid = row['pipeline_id']?.toString();
+          if (pid != null && pid.isNotEmpty) {
+            uniquePipelineIds.add(pid);
+          }
+        }
+        needsAction = uniquePipelineIds.length;
       } catch (_) {}
 
       return DealCounts(

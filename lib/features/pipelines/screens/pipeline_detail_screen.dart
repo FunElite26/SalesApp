@@ -796,7 +796,7 @@ class _PipelineDetailContentState
               final roles = profile?.roles ??
                   (profile != null ? [profile.primaryRole] : <UserRole>[]);
               final isBoqOnly = roles.contains(UserRole.boq) &&
-                  !roles.contains(UserRole.admin) &&
+                  !roles.any((r) => r.isAdminEquivalent) &&
                   !roles.contains(UserRole.manager) &&
                   !roles.contains(UserRole.salesHead) &&
                   !roles.contains(UserRole.factory) &&
@@ -906,7 +906,7 @@ class _PipelineDetailContentState
 
               final userRoles = profile?.roles ??
                   (profile != null ? [profile.primaryRole] : <UserRole>[]);
-              final isAllowed = (userRoles.contains(UserRole.admin) ||
+              final isAllowed = (userRoles.any((r) => r.isAdminEquivalent) ||
                       userRoles.contains(UserRole.sales) ||
                       userRoles.contains(UserRole.salesHead) ||
                       userRoles.contains(UserRole.manager) ||
@@ -1178,7 +1178,7 @@ class _StepActionCard extends ConsumerWidget {
     // A step is only visually "completed" if it actually has data filled in
     final currentProfile = ref.watch(currentProfileProvider);
     final currentRoles = currentProfile?.roles ?? [];
-    final isAdmin = currentRoles.contains(UserRole.admin);
+    final isAdmin = currentRoles.any((r) => r.isAdminEquivalent);
     final isSalesHead = currentRoles.contains(UserRole.salesHead);
     final is100PercentComplete = pipeline.status == PipelineStatus.completed;
     final canApproveQuotations = RoleAccess.canApproveQuotationRecord(
@@ -1234,7 +1234,7 @@ class _StepActionCard extends ConsumerWidget {
     bool isPdfVisible = false;
     final roles =
         ref.read(currentProfileProvider)?.roles ?? [UserRole.customer];
-    if (roles.contains(UserRole.admin) ||
+    if (roles.any((r) => r.isAdminEquivalent) ||
         roles.contains(UserRole.manager) ||
         roles.contains(UserRole.salesHead)) {
       isPdfVisible = true;
@@ -1642,13 +1642,13 @@ class _StepActionCard extends ConsumerWidget {
         pipeline.quotation?.status != QuotationStatus.rejected) return false;
 
     // Manager role has strictly read-only permission (cannot act on steps)
-    if (roles.contains(UserRole.manager) && !roles.contains(UserRole.admin)) {
+    if (roles.contains(UserRole.manager) && !roles.any((r) => r.isAdminEquivalent)) {
       return false;
     }
 
     bool hasRole(UserRole r) => roles.contains(r);
 
-    if (hasRole(UserRole.admin) || hasRole(UserRole.salesHead)) return true;
+    if ((hasRole(UserRole.admin) || hasRole(UserRole.superAdmin)) || hasRole(UserRole.salesHead)) return true;
 
     switch (step) {
       case PipelineStep.quotation:
@@ -1835,15 +1835,15 @@ Future<void> _openStepPdf(
   if (step == PipelineStep.salesOrder) {
     final currentRoles =
         ref.read(currentProfileProvider)?.roles ?? [UserRole.customer];
-    final hasCommercial = currentRoles.contains(UserRole.admin) ||
+    final hasCommercial = currentRoles.any((r) => r.isAdminEquivalent) ||
         currentRoles.contains(UserRole.manager) ||
         currentRoles.contains(UserRole.sales) ||
         currentRoles.contains(UserRole.salesHead);
-    final hasTechnical = currentRoles.contains(UserRole.admin) ||
+    final hasTechnical = currentRoles.any((r) => r.isAdminEquivalent) ||
         currentRoles.contains(UserRole.manager) ||
         currentRoles.contains(UserRole.boq) ||
         currentRoles.contains(UserRole.serviceHead);
-    final hasProduction = currentRoles.contains(UserRole.admin) ||
+    final hasProduction = currentRoles.any((r) => r.isAdminEquivalent) ||
         currentRoles.contains(UserRole.manager) ||
         currentRoles.contains(UserRole.factory);
 

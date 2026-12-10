@@ -95,22 +95,62 @@ class _PurchaseOrderScreenState extends ConsumerState<PurchaseOrderScreen> {
         _isEditing = true;
       }
 
-      // Pre-fill from factory order items if no PO yet
+      // Pre-fill from Factory Store Items (balance_qty > 0) first, else BOQ
+      if (_poItems.isEmpty) {
+        try {
+          final foData = await supabase
+              .from('factory_orders')
+              .select('store_items')
+              .eq('pipeline_id', widget.pipelineId)
+              .maybeSingle();
+
+          final storeItems = (foData?['store_items'] as List<dynamic>?) ?? [];
+          for (final raw in storeItems) {
+            if (raw is! Map) continue;
+            final reqQty = (raw['required_qty'] as num? ?? 0).toDouble();
+            final avail = (raw['is_available'] == true)
+                ? (raw['avail_qty'] as num? ?? 0).toDouble()
+                : 0.0;
+            final bal = (raw['balance_qty'] as num?)?.toDouble() ??
+                (reqQty - avail).clamp(0.0, reqQty);
+            if (bal > 0) {
+              final qtyText = bal == bal.roundToDouble()
+                  ? bal.toInt().toString()
+                  : bal.toString();
+              _poItems.add({
+                'description': TextEditingController(
+                    text: raw['item_name'] as String? ?? ''),
+                'qty': TextEditingController(text: qtyText),
+                'unit':
+                    TextEditingController(text: raw['unit'] as String? ?? 'nos'),
+              });
+            }
+          }
+        } catch (_) {}
+      }
+
       if (_poItems.isEmpty) {
         final boqData = await supabase
             .from('boqs')
             .select()
             .eq('pipeline_id', widget.pipelineId)
+            .order('created_at', ascending: false)
+            .limit(1)
             .maybeSingle();
 
         if (boqData != null) {
           final items = ((boqData as Map)['items'] as List<dynamic>?) ?? [];
           for (final item in items) {
             final i = item as Map<String, dynamic>;
+            if ((i['scope']?.toString().toLowerCase() ?? 'company') == 'customer') {
+              continue;
+            }
             _poItems.add({
               'description':
                   TextEditingController(text: i['component'] as String? ?? ''),
-              'qty': TextEditingController(text: (num.tryParse(i['qty']?.toString() ?? '1')?.toInt() ?? 1).toString()),
+              'qty': TextEditingController(
+                  text: (num.tryParse(i['qty']?.toString() ?? '1')?.toInt() ?? 1)
+                      .toString()),
               'unit':
                   TextEditingController(text: i['unit'] as String? ?? 'nos'),
             });

@@ -57,7 +57,7 @@ final assignedWorkMonthItemsProvider = FutureProvider<List<AssignedWorkItem>>((r
   if (currentProfile == null) return [];
 
   final roles = currentProfile.roles;
-  final canSeeAll = roles.contains(UserRole.admin) ||
+  final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead);
@@ -246,7 +246,7 @@ final assignableUsersProvider = FutureProvider<List<Profile>>((ref) async {
 
   final supabase = ref.watch(supabaseClientProvider);
   final roles = currentProfile.roles;
-  final isAdminOrManager = roles.contains(UserRole.admin) || roles.contains(UserRole.manager);
+  final isAdminOrManager = roles.any((r) => r.isAdminEquivalent) || roles.contains(UserRole.manager);
   final isSalesHead = roles.contains(UserRole.salesHead);
   final isServiceHead = roles.contains(UserRole.serviceHead);
 
@@ -297,7 +297,7 @@ final assignableCustomersProvider = FutureProvider<List<Map<String, dynamic>>>((
   if (currentProfile == null) return [];
 
   final roles = currentProfile.roles;
-  final canSeeAll = roles.contains(UserRole.admin) ||
+  final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead);
@@ -323,7 +323,7 @@ final customerSearchFamilyProvider = FutureProvider.family<List<Map<String, dyna
   final clean = query.trim();
 
   final roles = currentProfile?.roles ?? [];
-  final canSeeAll = roles.contains(UserRole.admin) ||
+  final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead);
@@ -357,7 +357,7 @@ final assignableProspectsProvider = FutureProvider<List<Prospect>>((ref) async {
   if (currentProfile == null) return [];
 
   final roles = currentProfile.roles;
-  final canSeeAll = roles.contains(UserRole.admin) ||
+  final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead) ||
@@ -424,7 +424,7 @@ final assignableLeadsProvider = FutureProvider<List<Lead>>((ref) async {
   if (currentProfile == null) return [];
 
   final roles = currentProfile.roles;
-  final canSeeAll = roles.contains(UserRole.admin) ||
+  final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
       roles.contains(UserRole.manager) ||
       roles.contains(UserRole.salesHead) ||
       roles.contains(UserRole.serviceHead) ||

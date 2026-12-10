@@ -283,7 +283,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
 
     final assignableUsersAsync = ref.watch(assignableUsersProvider);
     final currentRoles = currentProfile?.roles ?? [];
-    final canAssignTo = currentRoles.contains(UserRole.admin) ||
+    final canAssignTo = currentRoles.any((r) => r.isAdminEquivalent) ||
         currentRoles.contains(UserRole.manager) ||
         currentRoles.contains(UserRole.salesHead) ||
         currentRoles.contains(UserRole.serviceHead);
@@ -338,7 +338,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
                         const SizedBox(height: 2),
                         Text(
                           canAssignTo
-                              ? (currentRoles.contains(UserRole.serviceHead) && !currentRoles.contains(UserRole.admin) && !currentRoles.contains(UserRole.manager)
+                              ? (currentRoles.contains(UserRole.serviceHead) && !currentRoles.any((r) => r.isAdminEquivalent) && !currentRoles.contains(UserRole.manager)
                                   ? 'Assign task to technicians with date & priority'
                                   : 'Assign task to team members with date & priority')
                               : 'Create or schedule a task for yourself',
@@ -425,7 +425,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
                             ),
                             const SizedBox(width: 8),
                             if (currentRoles.contains(UserRole.serviceHead) &&
-                                !currentRoles.contains(UserRole.admin) &&
+                                !currentRoles.any((r) => r.isAdminEquivalent) &&
                                 !currentRoles.contains(UserRole.manager) &&
                                 !currentRoles.contains(UserRole.salesHead))
                               Container(
@@ -445,7 +445,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
                                 ),
                               )
                             else if (currentRoles.contains(UserRole.salesHead) &&
-                                !currentRoles.contains(UserRole.admin) &&
+                                !currentRoles.any((r) => r.isAdminEquivalent) &&
                                 !currentRoles.contains(UserRole.manager))
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -471,7 +471,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
                             if (users.isEmpty) {
                               return Text(
                                 currentRoles.contains(UserRole.serviceHead) &&
-                                        !currentRoles.contains(UserRole.admin) &&
+                                        !currentRoles.any((r) => r.isAdminEquivalent) &&
                                         !currentRoles.contains(UserRole.manager) &&
                                         !currentRoles.contains(UserRole.salesHead)
                                     ? 'No technicians found'
@@ -959,7 +959,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
     final currentProfile = ref.read(currentProfileProvider);
     final currentRoles = currentProfile?.roles ?? [];
     final isServiceHead = currentRoles.contains(UserRole.serviceHead) &&
-        !currentRoles.contains(UserRole.admin) &&
+        !currentRoles.any((r) => r.isAdminEquivalent) &&
         !currentRoles.contains(UserRole.manager);
 
     showModalBottomSheet(
@@ -1638,7 +1638,7 @@ class _AddEditWorkDialogState extends ConsumerState<AddEditWorkDialog> {
   void _showCustomerPickerModal() {
     final currentProfile = ref.read(currentProfileProvider);
     final roles = currentProfile?.roles ?? [];
-    final canSeeAll = roles.contains(UserRole.admin) ||
+    final canSeeAll = roles.any((r) => r.isAdminEquivalent) ||
         roles.contains(UserRole.manager) ||
         roles.contains(UserRole.salesHead) ||
         roles.contains(UserRole.serviceHead) ||

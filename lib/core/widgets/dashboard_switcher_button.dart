@@ -22,7 +22,7 @@ class DashboardSwitcherButton extends ConsumerWidget {
 
     final uniqueRoles = profile.roles.toSet();
 
-    final hasAdmin = uniqueRoles.contains(UserRole.admin) || uniqueRoles.contains(UserRole.manager);
+    final hasAdmin = uniqueRoles.any((r) => r.isAdminEquivalent) || uniqueRoles.contains(UserRole.manager);
     final hasSales = uniqueRoles.contains(UserRole.sales) || uniqueRoles.contains(UserRole.salesHead);
     final hasService = uniqueRoles.contains(UserRole.serviceHead);
     final hasInstallation = uniqueRoles.contains(UserRole.installation) || hasService;

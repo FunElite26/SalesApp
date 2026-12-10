@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/models/factory_order.dart';
+import '../../../core/models/boq.dart';
 import '../../../core/models/customer.dart';
 import '../../../core/models/product.dart';
 import '../../../core/models/pipeline.dart';
@@ -20,6 +21,7 @@ import '../../../core/services/pdf_service.dart';
 import '../../../core/services/notification_backend_helper.dart';
 import '../../../core/widgets/pdf_preview_screen.dart';
 import '../../../core/router/app_router.dart';
+import '../../../core/utils/global_click_guard.dart';
 import '../../pipelines/widgets/work_progress_box.dart';
 
 enum FactoryCustomFieldType {
@@ -127,6 +129,11 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
   SalesPipeline? _pipeline;
   List<FactoryOrderItem> _items = [];
   List<Map<String, dynamic>> _catalogItems = [];
+  int _activeSubStep = 0; // 0 = Normal Factory Order, 1 = Store Items
+  List<FactoryStoreItem> _storeItems = [];
+  final Map<int, TextEditingController> _availQtyControllers = {};
+  bool _isSavingStoreItems = false;
+  bool _isGeneratingStorePdf = false;
 
   // Custom Fields state
   String _customSectionTitle = 'Additional Details';
@@ -143,6 +150,9 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
   @override
   void dispose() {
     for (final controller in _customControllers.values) {
+      controller.dispose();
+    }
+    for (final controller in _availQtyControllers.values) {
       controller.dispose();
     }
     _notesController.dispose();
@@ -168,16 +178,18 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
       _pipeline = SalesPipeline.fromJson(pipelineData);
       _isSkipped = _pipeline?.isStepSkipped('factory_order') ?? false;
 
-      // Fetch BOQ dispatch date
-      final boqData = await supabase
+      // Fetch BOQs (Delivery Challans) for dispatch date & Store Items
+      final boqRows = await supabase
           .from('boqs')
-          .select('tentative_dispatch_date')
+          .select('tentative_dispatch_date, items, created_at')
           .eq('pipeline_id', widget.pipelineId)
-          .maybeSingle();
+          .order('created_at', ascending: false);
 
-      if (boqData != null && boqData['tentative_dispatch_date'] != null) {
-        _boqDispatchDate =
-            DateTime.tryParse(boqData['tentative_dispatch_date'] as String);
+      for (final row in (boqRows as List)) {
+        if (_boqDispatchDate == null && row['tentative_dispatch_date'] != null) {
+          _boqDispatchDate =
+              DateTime.tryParse(row['tentative_dispatch_date'] as String);
+        }
       }
 
       // Load existing factory order
@@ -197,6 +209,11 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
         _isEditing = true;
         _items = [];
       }
+
+      _buildStoreItemsFromBoqs(
+        List<Map<String, dynamic>>.from(boqRows),
+        _existingOrder?.storeItems ?? const [],
+      );
 
       // Load custom field template and values
       await _loadCustomFields();
@@ -1584,7 +1601,81 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+
+            // 2-Step Switcher inside Factory Order
+            Container(
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _activeSubStep = 0),
+                      borderRadius: BorderRadius.circular(9),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _activeSubStep == 0
+                              ? AppColors.primary
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          '1. Factory Order',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _activeSubStep == 0
+                                ? Colors.white
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _activeSubStep = 1),
+                      borderRadius: BorderRadius.circular(9),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _activeSubStep == 1
+                              ? AppColors.primary
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          '2. Store Items (${_storeItems.length})',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: 'Inter',
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _activeSubStep == 1
+                                ? Colors.white
+                                : AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 20),
+
+            if (_activeSubStep == 1) ...[
+              _buildStoreItemsStep(role != UserRole.purchase),
+            ] else ...[
 
             // Expected completion date
             const Text(
@@ -2121,10 +2212,625 @@ class _FactoryOrderScreenState extends ConsumerState<FactoryOrderScreen> {
                 ),
               ),
             const SizedBox(height: 40),
+            ], // end _activeSubStep == 0
           ],
         ),
       ),
     );
+  }
+
+  String _fmtQty(double q) =>
+      q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);
+
+  void _buildStoreItemsFromBoqs(
+    List<Map<String, dynamic>> boqRows,
+    List<FactoryStoreItem> existingSaved,
+  ) {
+    final Map<String, FactoryStoreItem> aggregated = {};
+    for (final row in boqRows) {
+      final rawItems = row['items'] as List<dynamic>? ?? const [];
+      for (final raw in rawItems) {
+        if (raw is! Map) continue;
+        final boqItem = BoqItem.fromJson(Map<String, dynamic>.from(raw));
+        if (boqItem.scope.trim().toLowerCase() == 'customer') continue;
+        final name = boqItem.component.trim();
+        if (name.isEmpty) continue;
+        final unit = boqItem.unit.trim().isEmpty ? 'nos' : boqItem.unit.trim();
+        final key = '${name.toLowerCase()}||${unit.toLowerCase()}';
+        final prev = aggregated[key];
+        if (prev == null) {
+          aggregated[key] = FactoryStoreItem(
+            itemName: name,
+            unit: unit,
+            requiredQty: boqItem.qty,
+          );
+        } else {
+          aggregated[key] = FactoryStoreItem(
+            itemName: prev.itemName,
+            unit: prev.unit,
+            requiredQty: prev.requiredQty + boqItem.qty,
+          );
+        }
+      }
+    }
+
+    final Map<String, FactoryStoreItem> savedMap = {
+      for (final s in existingSaved)
+        '${s.itemName.trim().toLowerCase()}||${s.unit.trim().toLowerCase()}': s,
+    };
+
+    for (final ctrl in _availQtyControllers.values) {
+      ctrl.dispose();
+    }
+    _availQtyControllers.clear();
+
+    final list = <FactoryStoreItem>[];
+    int idx = 0;
+    for (final entry in aggregated.entries) {
+      final saved = savedMap[entry.key];
+      final isAvail = saved?.isAvailable == true;
+      final avail = isAvail
+          ? (saved!.availQty.clamp(0.0, entry.value.requiredQty).toDouble())
+          : 0.0;
+      list.add(
+        FactoryStoreItem(
+          itemName: entry.value.itemName,
+          unit: entry.value.unit,
+          requiredQty: entry.value.requiredQty,
+          isAvailable: isAvail,
+          availQty: avail,
+        ),
+      );
+      _availQtyControllers[idx] = TextEditingController(
+        text: isAvail && avail > 0 ? _fmtQty(avail) : '',
+      );
+      idx++;
+    }
+    _storeItems = list;
+  }
+
+  Widget _buildStoreItemsStep(bool canEdit) {
+    if (_storeItems.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(24),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Column(
+          children: [
+            Icon(Icons.inventory_2_outlined,
+                size: 36, color: AppColors.textSecondary),
+            SizedBox(height: 10),
+            Text(
+              'No Delivery Challan items found (excluding Customer Scope).',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'Inter',
+                fontSize: 13.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final balanceCount = _storeItems.where((i) => i.balanceQty > 0).length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: AppColors.primarySurface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+          ),
+          child: Text(
+            'Items loaded automatically from Delivery Challans (excluding Customer Scope). '
+            '$balanceCount item${balanceCount == 1 ? '' : 's'} with Balance Qty > 0 will move to Purchase Order (Step 5).',
+            style: const TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        ..._storeItems.asMap().entries.map((entry) {
+          final idx = entry.key;
+          final item = entry.value;
+          final ctrl = _availQtyControllers[idx] ??= TextEditingController();
+          final bal = item.balanceQty;
+
+          String? inlineError;
+          if (item.isAvailable) {
+            if (item.availQty <= 0) {
+              inlineError = 'avail_qty must be greater than 0';
+            } else if (item.availQty > item.requiredQty) {
+              inlineError = 'avail_qty cannot exceed Required Qty';
+            }
+          }
+
+          return Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: inlineError != null ? AppColors.error : AppColors.border,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${idx + 1}. ${item.itemName}',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Unit: ${item.unit}',
+                        style: const TextStyle(
+                          fontFamily: 'Inter',
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Required Qty',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_fmtQty(item.requiredQty)} ${item.unit}',
+                              style: const TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: bal > 0
+                              ? AppColors.warningLight
+                              : AppColors.successLight,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: bal > 0
+                                ? AppColors.warning.withValues(alpha: 0.4)
+                                : AppColors.success.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Balance Qty',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_fmtQty(bal)} ${item.unit}',
+                              style: TextStyle(
+                                fontFamily: 'Inter',
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: bal > 0
+                                    ? AppColors.warning
+                                    : AppColors.success,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'Available',
+                    style: TextStyle(
+                      fontFamily: 'Inter',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  value: item.isAvailable,
+                  onChanged: !canEdit
+                      ? null
+                      : (checked) {
+                          setState(() {
+                            final isAvail = checked == true;
+                            if (!isAvail) {
+                              ctrl.clear();
+                              _storeItems[idx] = item.copyWith(
+                                isAvailable: false,
+                                availQty: 0,
+                              );
+                            } else {
+                              _storeItems[idx] = item.copyWith(
+                                isAvailable: true,
+                                availQty: double.tryParse(ctrl.text.trim()) ?? 0,
+                              );
+                            }
+                          });
+                        },
+                ),
+                if (item.isAvailable) ...[
+                  TextFormField(
+                    controller: ctrl,
+                    enabled: canEdit,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: 'avail_qty (${item.unit})',
+                      hintText: 'Enter available qty (1 - ${_fmtQty(item.requiredQty)})',
+                      errorText: inlineError,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (val) {
+                      final parsed = double.tryParse(val.trim()) ?? 0;
+                      setState(() {
+                        _storeItems[idx] = item.copyWith(availQty: parsed);
+                      });
+                    },
+                  ),
+                ],
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 8),
+        if (_isGeneratingStorePdf) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              color: AppColors.primarySurface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Loading PDF...',
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+                SizedBox(height: 8),
+                LinearProgressIndicator(),
+              ],
+            ),
+          ),
+        ],
+        if (canEdit)
+          ElevatedButton.icon(
+            onPressed: (_isSavingStoreItems || _isGeneratingStorePdf)
+                ? null
+                : _saveStoreItemsAndTransferToPo,
+            icon: _isSavingStoreItems
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : const Icon(Icons.picture_as_pdf_outlined),
+            label: Text(
+              _isSavingStoreItems
+                  ? 'Saving & Moving to Purchase Order...'
+                  : 'Save Store Items, Generate PDF & Move to PO',
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+          ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: (_isSavingStoreItems || _isGeneratingStorePdf)
+              ? null
+              : _previewStoreItemsPdf,
+          icon: _isGeneratingStorePdf
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.print_outlined),
+          label: Text(
+            _isGeneratingStorePdf
+                ? 'Loading PDF...'
+                : 'Print / Preview Store Items PDF',
+          ),
+        ),
+        const SizedBox(height: 40),
+      ],
+    );
+  }
+
+  bool _validateStoreItems() {
+    for (final item in _storeItems) {
+      if (item.isAvailable) {
+        if (item.availQty <= 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  '${item.itemName}: avail_qty must be greater than 0 when Available is checked.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return false;
+        }
+        if (item.availQty > item.requiredQty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  '${item.itemName}: avail_qty (${_fmtQty(item.availQty)}) cannot be greater than Required Qty (${_fmtQty(item.requiredQty)}).'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  Future<void> _saveStoreItemsAndTransferToPo() async {
+    if (!_validateStoreItems()) return;
+
+    setState(() => _isSavingStoreItems = true);
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      final storeJson = _storeItems.map((e) => e.toJson()).toList();
+
+      String orderId;
+      if (_existingOrder != null) {
+        await supabase
+            .from('factory_orders')
+            .update({'store_items': storeJson})
+            .eq('id', _existingOrder!.id);
+        orderId = _existingOrder!.id;
+      } else {
+        final res = await supabase
+            .from('factory_orders')
+            .insert({
+              'pipeline_id': widget.pipelineId,
+              'production_specs': <String, dynamic>{},
+              'items': const [],
+              'store_items': storeJson,
+              'status': FactoryOrderStatus.inProduction.dbValue,
+            })
+            .select('id')
+            .single();
+        orderId = (res as Map)['id'] as String;
+      }
+
+      // Reload _existingOrder
+      final foRow = await supabase
+          .from('factory_orders')
+          .select()
+          .eq('id', orderId)
+          .single();
+      _existingOrder = FactoryOrder.fromJson(foRow);
+
+      // Automatically move items with balanceQty > 0 to Purchase Order (Step 5)
+      final itemsForPo = _storeItems.where((i) => i.balanceQty > 0).toList();
+      if (itemsForPo.isNotEmpty) {
+        final poItems = itemsForPo
+            .map((i) => {
+                  'description': i.itemName,
+                  'qty': i.balanceQty,
+                  'unit': i.unit,
+                  'unit_price': 0.0,
+                  'total': 0.0,
+                })
+            .toList();
+
+        final existingPo = await supabase
+            .from('purchase_orders')
+            .select('id, status')
+            .eq('pipeline_id', widget.pipelineId)
+            .maybeSingle();
+
+        if (existingPo == null) {
+          await supabase.from('purchase_orders').insert({
+            'pipeline_id': widget.pipelineId,
+            'vendor_details': {'vendor_name': 'TBD'},
+            'items': poItems,
+            'total_amount': 0.0,
+            'status': 'pending',
+            'purchase_notes':
+                'Auto-transferred from Factory Store Items (Balance Qty > 0)',
+          });
+        } else if (existingPo['status'] == 'pending') {
+          await supabase
+              .from('purchase_orders')
+              .update({'items': poItems})
+              .eq('id', existingPo['id']);
+        }
+
+        if (_pipeline?.currentStep == PipelineStep.factoryOrder) {
+          await supabase
+              .from('sales_pipelines')
+              .update({'current_step': 'purchase_order'})
+              .eq('id', widget.pipelineId);
+        }
+      }
+
+      ref.invalidate(pipelineDetailProvider(widget.pipelineId));
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              itemsForPo.isEmpty
+                  ? 'Store items saved! All items are available in store.'
+                  : 'Store items saved & ${itemsForPo.length} balance item(s) moved to Purchase Order (Step 5).',
+            ),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      }
+
+      await _previewStoreItemsPdf();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error saving store items: $e'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingStoreItems = false);
+    }
+  }
+
+  Future<void> _previewStoreItemsPdf() async {
+    if (_isGeneratingStorePdf || !GlobalClickGuard.canClick()) return;
+    if (!_validateStoreItems()) return;
+
+    setState(() => _isGeneratingStorePdf = true);
+    GlobalClickGuard.setBusy(true);
+    try {
+      final supabase = ref.read(supabaseClientProvider);
+      final customer = _pipeline?.customer ??
+          Customer(
+            id: _pipeline?.customerId ?? '',
+            companyName: 'Customer',
+            createdBy: '',
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+      final product = _pipeline?.product ??
+          Product(
+            id: _pipeline?.productId ?? '',
+            name: 'Product',
+            baseSpecs: const ProductBaseSpecs(
+              quotationFields: [],
+              boqRequiredFields: [],
+            ),
+            isActive: true,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+
+      Map<String, dynamic> templateConfig;
+      try {
+        final templateData = await supabase
+            .from('pdf_templates')
+            .select()
+            .eq('document_type', 'factory_order')
+            .single();
+        templateConfig = templateData['template_config'] as Map<String, dynamic>;
+      } catch (_) {
+        templateConfig = {
+          'company_name': 'IZYHEAT',
+          'company_address': 'IZYHEAT Office, India',
+          'company_phone': '+91 99999 99999',
+          'company_email': 'info@izyheat.com',
+          'company_gst': '27AAAAA1111A1Z1',
+          'footer_text': 'Thank you for your business.',
+        };
+      }
+
+      final orderNum = _existingOrder?.orderNumber ?? 'STORE-ITEMS';
+      final pdfBytes = await PdfService.generateStoreItemsPdf(
+        orderNumber: orderNum,
+        storeItems: _storeItems,
+        customer: customer,
+        product: product,
+        templateConfig: templateConfig,
+        generatedByName: ref.read(currentProfileProvider)?.fullName,
+      );
+
+      if (mounted) {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => PdfPreviewScreen(
+              pdfBytes: pdfBytes,
+              fileName: '${orderNum.replaceAll('/', '_')}_store_items.pdf',
+            ),
+          ),
+        );
+      }
+    } finally {
+      GlobalClickGuard.setBusy(false);
+      if (mounted) setState(() => _isGeneratingStorePdf = false);
+    }
   }
 }
 

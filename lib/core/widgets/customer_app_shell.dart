@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../features/customer_app/core/theme/app_theme.dart';
 import '../../features/customer_app/data/providers/app_providers.dart';
 import '../providers/realtime_provider.dart';
-import '../../features/app_updates/widgets/app_version_footer.dart';
 import 'package:flutter/services.dart';
 
 class CustomerAppShell extends ConsumerStatefulWidget {
@@ -216,16 +215,7 @@ class _CustomerAppShellState extends ConsumerState<CustomerAppShell> {
                 children: [
                   _buildNavRail(context, selectedIndex, hasActiveComplaints),
                   VerticalDivider(thickness: 1, width: 1, color: borderCol),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(child: widget.child),
-                        if (GoRouterState.of(context).uri.path ==
-                            '/customer/dashboard')
-                          const AppVersionFooter(),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: widget.child),
                 ],
               )
             : Builder(
@@ -234,19 +224,6 @@ class _CustomerAppShellState extends ConsumerState<CustomerAppShell> {
                   final bottomInset = mq.viewPadding.bottom;
                   final topOfNavBar =
                       69.0 + (bottomInset > 0 ? bottomInset + 4 : 12);
-                  final isDash = GoRouterState.of(context).uri.path ==
-                      '/customer/dashboard';
-                  if (isDash) {
-                    return Column(
-                      children: [
-                        Expanded(child: widget.child),
-                        Padding(
-                          padding: EdgeInsets.only(bottom: topOfNavBar + 2),
-                          child: const AppVersionFooter(),
-                        ),
-                      ],
-                    );
-                  }
                   return MediaQuery(
                     data: mq.copyWith(
                       padding: mq.padding.copyWith(

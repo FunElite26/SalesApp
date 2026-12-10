@@ -19,6 +19,7 @@ import '../providers/product_inquiries_provider.dart';
 import '../../../core/widgets/network_status_chip.dart';
 import '../../../core/widgets/dashboard_skeleton.dart';
 import '../../../core/models/user_role.dart';
+import '../../app_updates/widgets/app_version_footer.dart';
 import '../../../core/widgets/logout_helper.dart';
 
 final dashboardTimeFilterProvider = StateProvider<String>((ref) => 'month');
@@ -572,6 +573,8 @@ class AdminDashboardScreen extends ConsumerWidget {
                   ),
                   error: (e, _) => Center(child: Text('$e')),
                 ),
+                const SizedBox(height: 16),
+                const AppVersionFooter(),
                 const SizedBox(height: 110),
               ]),
             ),
@@ -858,7 +861,7 @@ class _QuickActionsGrid extends ConsumerWidget {
     final userProfile = ref.watch(currentProfileProvider);
     final roles = userProfile?.roles ?? [];
     final isAccountsOnly =
-        roles.contains(UserRole.accounts) && !roles.contains(UserRole.admin);
+        roles.contains(UserRole.accounts) && !roles.any((r) => r.isAdminEquivalent);
 
     final categories = <_QuickActionCategory>[
       if (!isAccountsOnly)

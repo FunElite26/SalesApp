@@ -67,15 +67,70 @@ class FactoryOrderItem {
   };
 }
 
+class FactoryStoreItem {
+  final String itemName;
+  final String unit;
+  final double requiredQty;
+  final bool isAvailable;
+  final double availQty;
+
+  const FactoryStoreItem({
+    required this.itemName,
+    required this.unit,
+    required this.requiredQty,
+    this.isAvailable = false,
+    this.availQty = 0,
+  });
+
+  double get balanceQty {
+    final bal = requiredQty - (isAvailable ? availQty : 0);
+    return bal < 0 ? 0 : bal;
+  }
+
+  factory FactoryStoreItem.fromJson(Map<String, dynamic> json) {
+    return FactoryStoreItem(
+      itemName: json['item_name'] as String? ?? '',
+      unit: json['unit'] as String? ?? 'nos',
+      requiredQty: (json['required_qty'] as num? ?? 0).toDouble(),
+      isAvailable: json['is_available'] == true,
+      availQty: (json['avail_qty'] as num? ?? 0).toDouble(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'item_name': itemName,
+        'unit': unit,
+        'required_qty': requiredQty,
+        'is_available': isAvailable,
+        'avail_qty': isAvailable ? availQty : 0,
+        'balance_qty': balanceQty,
+      };
+
+  FactoryStoreItem copyWith({
+    bool? isAvailable,
+    double? availQty,
+  }) {
+    return FactoryStoreItem(
+      itemName: itemName,
+      unit: unit,
+      requiredQty: requiredQty,
+      isAvailable: isAvailable ?? this.isAvailable,
+      availQty: availQty ?? this.availQty,
+    );
+  }
+}
+
 class FactoryOrder {
   final String id;
   final String pipelineId;
   final String orderNumber;
   final Map<String, dynamic> productionSpecs;
   final List<FactoryOrderItem> items;
+  final List<FactoryStoreItem> storeItems;
   final DateTime? expectedCompletionDate;
   final String? assignedFactoryStaff;
   final String? pdfUrl;
+  final String? storeItemsPdfUrl;
   final FactoryOrderStatus status;
   final String? factoryNotes;
   final DateTime createdAt;
@@ -87,9 +142,11 @@ class FactoryOrder {
     required this.orderNumber,
     required this.productionSpecs,
     required this.items,
+    this.storeItems = const [],
     this.expectedCompletionDate,
     this.assignedFactoryStaff,
     this.pdfUrl,
+    this.storeItemsPdfUrl,
     required this.status,
     this.factoryNotes,
     required this.createdAt,
@@ -107,11 +164,15 @@ class FactoryOrder {
       items: (json['items'] as List<dynamic>? ?? [])
           .map((i) => FactoryOrderItem.fromJson(i as Map<String, dynamic>))
           .toList(),
+      storeItems: (json['store_items'] as List<dynamic>? ?? [])
+          .map((i) => FactoryStoreItem.fromJson(Map<String, dynamic>.from(i as Map)))
+          .toList(),
       expectedCompletionDate: json['expected_completion_date'] != null
           ? DateTime.tryParse(json['expected_completion_date'] as String? ?? '')
           : null,
       assignedFactoryStaff: json['assigned_factory_staff'] as String?,
       pdfUrl: json['pdf_url'] as String?,
+      storeItemsPdfUrl: json['store_items_pdf_url'] as String?,
       status: FactoryOrderStatus.fromString(json['status'] as String? ?? 'pending'),
       factoryNotes: json['factory_notes'] as String?,
       createdAt: json['created_at'] != null

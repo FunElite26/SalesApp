@@ -1936,6 +1936,141 @@ class PdfService {
     return pdf.save();
   }
 
+  static Future<Uint8List> generateStoreItemsPdf({
+    required String orderNumber,
+    required List<FactoryStoreItem> storeItems,
+    required Customer customer,
+    required Product product,
+    required Map<String, dynamic> templateConfig,
+    String? generatedByName,
+  }) async {
+    final resolvedConfig =
+        await resolveTemplateConfig(templateConfig, product: product);
+    final pdf = pw.Document();
+    final logoUrl = resolvedConfig['logo_url'] as String?;
+    final logoImage = await _fetchLogo(logoUrl);
+    final resolvedGeneratedBy =
+        generatedByName ?? await resolveCurrentUserName();
+
+    String fmtQty(double q) =>
+        q == q.roundToDouble() ? q.toInt().toString() : q.toStringAsFixed(2);
+
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(28),
+        header: (ctx) => ctx.pageNumber == 1
+            ? _buildHeader(
+                companyName: resolvedConfig['company_name'] as String? ??
+                    'INSIYA SOLAR INDUSTRY',
+                companyAddress:
+                    resolvedConfig['company_address'] as String? ?? '',
+                companyPhone: resolvedConfig['company_phone'] as String? ?? '',
+                companyEmail: resolvedConfig['company_email'] as String? ?? '',
+                companyGst: '',
+                docTitle: 'STORE ITEMS',
+                docNumber: orderNumber,
+                docDate: DateTime.now(),
+                status: 'Store Verification',
+                logoImage: logoImage,
+              )
+            : pw.SizedBox.shrink(),
+        footer: (ctx) => _buildFooter(
+          resolvedConfig['footer_text'] as String? ??
+              'Thank you for your business.',
+          ctx.pageNumber,
+          ctx.pagesCount,
+          generatedBy: resolvedGeneratedBy,
+        ),
+        build: (ctx) => [
+          pw.SizedBox(height: 16),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: _infoBlock('Customer', customer.companyName),
+              ),
+              pw.SizedBox(width: 24),
+              pw.Expanded(
+                child: _infoBlock('Product', product.name),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 16),
+          _buildSectionTitle('Store Items Breakdown (from Delivery Challans)'),
+          pw.SizedBox(height: 8),
+          pw.Table(
+            border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+            columnWidths: {
+              0: const pw.FixedColumnWidth(26),
+              1: const pw.FlexColumnWidth(3),
+              2: const pw.FixedColumnWidth(46),
+              3: const pw.FixedColumnWidth(60),
+              4: const pw.FixedColumnWidth(52),
+              5: const pw.FixedColumnWidth(56),
+              6: const pw.FixedColumnWidth(60),
+            },
+            children: [
+              pw.TableRow(
+                decoration:
+                    const pw.BoxDecoration(color: PdfColor.fromInt(0xFF1E3A5F)),
+                children: [
+                  '#',
+                  'Item Name',
+                  'Unit',
+                  'Req. Qty',
+                  'Avail.',
+                  'Avail. Qty',
+                  'Bal. Qty',
+                ]
+                    .map((h) => pw.Padding(
+                          padding: const pw.EdgeInsets.all(5),
+                          child: pw.Text(
+                            _cleanText(h),
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontSize: 8.5,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ))
+                    .toList(),
+              ),
+              ...storeItems.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final item = entry.value;
+                return pw.TableRow(
+                  decoration: pw.BoxDecoration(
+                    color: idx.isEven ? PdfColors.grey50 : PdfColors.white,
+                  ),
+                  children: [
+                    '${idx + 1}',
+                    item.itemName,
+                    item.unit,
+                    fmtQty(item.requiredQty),
+                    item.isAvailable ? 'Yes' : 'No',
+                    item.isAvailable ? fmtQty(item.availQty) : '0',
+                    fmtQty(item.balanceQty),
+                  ]
+                      .map((v) => pw.Padding(
+                            padding: const pw.EdgeInsets.all(5),
+                            child: pw.Text(
+                              _cleanText(v),
+                              style: const pw.TextStyle(fontSize: 8.5),
+                            ),
+                          ))
+                      .toList(),
+                );
+              }),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return pdf.save();
+  }
+
   // ─── PURCHASE ORDER PDF ──────────────────────────────────────────────────────
 
   static Future<Uint8List> generatePurchaseOrderPdf({
